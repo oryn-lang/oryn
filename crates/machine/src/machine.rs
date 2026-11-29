@@ -36,6 +36,15 @@ impl Machine {
 
                     stack.push(diff);
                 }
+                Instruction::MulInt => {
+                    let right = stack.pop().ok_or(MachineError::StackUnderflow)?;
+                    let left = stack.pop().ok_or(MachineError::StackUnderflow)?;
+                    let product = left
+                        .checked_mul(right)
+                        .ok_or(MachineError::IntegerOverflow)?;
+
+                    stack.push(product);
+                }
                 Instruction::Return => {
                     let value = stack.pop().ok_or(MachineError::StackUnderflow)?;
 

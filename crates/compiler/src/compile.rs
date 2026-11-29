@@ -17,11 +17,25 @@ pub enum Expr {
     },
 }
 
+impl Expr {
+    fn chain((first, rest): (Self, Vec<(Operator, Self)>)) -> Self {
+        if rest.is_empty() {
+            first
+        } else {
+            Self::Chain {
+                first: Box::new(first),
+                rest,
+            }
+        }
+    }
+}
+
 /// An arithmetic operator between two expressions.
 #[derive(Debug, Clone, Copy)]
 pub enum Operator {
     Add,
     Sub,
+    Mul,
 }
 
 /// Compiles a single expression into bytecode that returns its value.
@@ -47,6 +61,7 @@ fn emit(expr: Expr, instructions: &mut Vec<Instruction>) {
                 instructions.push(match operator {
                     Operator::Add => Instruction::AddInt,
                     Operator::Sub => Instruction::SubInt,
+                    Operator::Mul => Instruction::MulInt,
                 });
             }
         }
@@ -90,22 +105,20 @@ where
 
         let atom = integer.or(expr.delimited_by(just(Token::LeftParen), just(Token::RightParen)));
 
-        let operator = choice((
+        let multiply = just(Token::Star).to(Operator::Mul);
+        let product = atom
+            .clone()
+            .then(multiply.then(atom).repeated().collect::<Vec<_>>())
+            .map(Expr::chain);
+
+        let add_or_subtract = choice((
             just(Token::Plus).to(Operator::Add),
             just(Token::Minus).to(Operator::Sub),
         ));
 
-        atom.clone()
-            .then(operator.then(atom).repeated().collect::<Vec<_>>())
-            .map(|(first, rest)| {
-                if rest.is_empty() {
-                    first
-                } else {
-                    Expr::Chain {
-                        first: Box::new(first),
-                        rest,
-                    }
-                }
-            })
+        product
+            .clone()
+            .then(add_or_subtract.then(product).repeated().collect::<Vec<_>>())
+            .map(Expr::chain)
     })
 }

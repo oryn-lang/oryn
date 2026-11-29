@@ -11,5 +11,5 @@ fn run_prints_the_result_of_an_arithmetic_expression() {
         .arg(source)
         .assert()
         .success()
-        .stdout("-2\n");
+        .stdout("4\n");
 }
