@@ -11,7 +11,7 @@ impl Machine {
         Self { instructions }
     }
 
-    /// Executes the instructions with a fresh operand stack and returns the value popped by `Return`.
+    /// Executes with a fresh operand stack. `Return` yields a value and `Halt` yields none.
     pub fn execute(&self) -> Result<Option<Value>, MachineError> {
         let mut stack = Vec::new();
         let mut locals = Vec::new();
@@ -71,6 +71,7 @@ impl Machine {
 
                     return Ok(Some(Value::Int(value)));
                 }
+                Instruction::Halt => return Ok(None),
             }
         }
 

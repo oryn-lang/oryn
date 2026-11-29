@@ -9,4 +9,5 @@ pub enum Instruction {
     MulInt,
     DivInt,
     Return,
+    Halt,
 }

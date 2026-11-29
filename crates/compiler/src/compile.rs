@@ -53,7 +53,7 @@ struct Binding {
 
 type ParseError<'src> = extra::Err<Rich<'src, Token<'src>>>;
 
-/// Compiles local bindings and an explicit return statement into bytecode.
+/// Compiles local bindings and an optional return statement into bytecode.
 pub fn compile(source: &str) -> Result<Vec<Instruction>, Vec<SyntaxError>> {
     let (bindings, result) = parse_program(source)?;
     let mut locals = HashMap::new();
@@ -73,8 +73,12 @@ pub fn compile(source: &str) -> Result<Vec<Instruction>, Vec<SyntaxError>> {
         instructions.push(Instruction::BindLocal);
     }
 
-    emit(result, &locals, &mut instructions).map_err(|error| vec![error])?;
-    instructions.push(Instruction::Return);
+    if let Some(result) = result {
+        emit(result, &locals, &mut instructions).map_err(|error| vec![error])?;
+        instructions.push(Instruction::Return);
+    } else {
+        instructions.push(Instruction::Halt);
+    }
 
     Ok(instructions)
 }
@@ -111,7 +115,7 @@ fn emit(
     Ok(())
 }
 
-fn parse_program(source: &str) -> Result<(Vec<Binding>, Expr), Vec<SyntaxError>> {
+fn parse_program(source: &str) -> Result<(Vec<Binding>, Option<Expr>), Vec<SyntaxError>> {
     let tokens = Token::lexer(source).spanned().map(|(token, span)| {
         let token = token.unwrap_or_else(|_| Token::Invalid(&source[span.clone()]));
         (token, SimpleSpan::from(span))
@@ -131,7 +135,7 @@ fn parse_program(source: &str) -> Result<(Vec<Binding>, Expr), Vec<SyntaxError>>
     let return_statement = just(Token::Return)
         .ignore_then(expression())
         .then_ignore(just(Token::Semicolon));
-    let program = binding.repeated().collect().then(return_statement);
+    let program = binding.repeated().collect().then(return_statement.or_not());
 
     program.parse(input).into_result().map_err(|errors| {
         errors

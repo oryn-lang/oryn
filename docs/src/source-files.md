@@ -5,8 +5,10 @@
 End each statement with a semicolon (`;`). Newlines are whitespace, so a
 statement can span multiple lines, and a line can contain multiple statements.
 
-A file ends with `<- expression;`, which evaluates the expression and returns
-its value. You can declare [local bindings](bindings.md) before it.
+A file can end with `<- expression;` to return the expression's value. A file
+without a return statement finishes without a value. `oryn run` prints output
+only when the file returns a value. You can declare [local bindings](bindings.md)
+before the return statement.
 
 ## Comments
 

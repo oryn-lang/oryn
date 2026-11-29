@@ -10,6 +10,6 @@ pub enum MachineError {
     IntegerOverflow,
     #[error("division by zero")]
     DivisionByZero,
-    #[error("execution reached the end of the bytecode without a return instruction")]
+    #[error("execution reached the end of the bytecode without a return or halt instruction")]
     MissingReturn,
 }
