@@ -1,3 +1,5 @@
+use std::{collections::HashMap, ops::Range};
+
 use chumsky::{
     input::{Stream, ValueInput},
     prelude::*,
@@ -11,6 +13,10 @@ use crate::{error::SyntaxError, lexer::Token};
 #[derive(Debug)]
 pub enum Expr {
     Int(i64),
+    Name {
+        name: String,
+        span: Range<usize>,
+    },
     Chain {
         first: Box<Expr>,
         rest: Vec<(Operator, Expr)>,
@@ -39,25 +45,59 @@ pub enum Operator {
     Div,
 }
 
-/// Compiles a single expression into bytecode that returns its value.
+struct Binding {
+    name: String,
+    span: Range<usize>,
+    initializer: Expr,
+}
+
+type ParseError<'src> = extra::Err<Rich<'src, Token<'src>>>;
+
+/// Compiles local bindings and a final expression into bytecode that returns its value.
 pub fn compile(source: &str) -> Result<Vec<Instruction>, Vec<SyntaxError>> {
-    let expr = parse_expression(source)?;
-
+    let (bindings, result) = parse_program(source)?;
+    let mut locals = HashMap::new();
     let mut instructions = Vec::new();
-    emit(expr, &mut instructions);
 
+    for binding in bindings {
+        if locals.contains_key(&binding.name) {
+            return Err(vec![SyntaxError {
+                span: binding.span,
+                message: format!("duplicate binding `{}`", binding.name),
+            }]);
+        }
+
+        // A binding enters scope after its initializer has been compiled.
+        emit(binding.initializer, &locals, &mut instructions).map_err(|error| vec![error])?;
+        locals.insert(binding.name, locals.len());
+        instructions.push(Instruction::BindLocal);
+    }
+
+    emit(result, &locals, &mut instructions).map_err(|error| vec![error])?;
     instructions.push(Instruction::Return);
 
     Ok(instructions)
 }
 
-fn emit(expr: Expr, instructions: &mut Vec<Instruction>) {
+fn emit(
+    expr: Expr,
+    locals: &HashMap<String, usize>,
+    instructions: &mut Vec<Instruction>,
+) -> Result<(), SyntaxError> {
     match expr {
         Expr::Int(value) => instructions.push(Instruction::PushInt(value)),
+        Expr::Name { name, span } => {
+            let slot = locals.get(&name).ok_or_else(|| SyntaxError {
+                span,
+                message: format!("undefined name `{name}`"),
+            })?;
+
+            instructions.push(Instruction::LoadLocal(*slot));
+        }
         Expr::Chain { first, rest } => {
-            emit(*first, instructions);
+            emit(*first, locals, instructions)?;
             for (operator, operand) in rest {
-                emit(operand, instructions);
+                emit(operand, locals, instructions)?;
 
                 instructions.push(match operator {
                     Operator::Add => Instruction::AddInt,
@@ -68,9 +108,10 @@ fn emit(expr: Expr, instructions: &mut Vec<Instruction>) {
             }
         }
     }
+    Ok(())
 }
 
-fn parse_expression(source: &str) -> Result<Expr, Vec<SyntaxError>> {
+fn parse_program(source: &str) -> Result<(Vec<Binding>, Expr), Vec<SyntaxError>> {
     let tokens = Token::lexer(source).spanned().map(|(token, span)| {
         let token = token.unwrap_or_else(|_| Token::Invalid(&source[span.clone()]));
         (token, SimpleSpan::from(span))
@@ -78,7 +119,18 @@ fn parse_expression(source: &str) -> Result<Expr, Vec<SyntaxError>> {
     let end = SimpleSpan::from(source.len()..source.len());
     let input = Stream::from_iter(tokens).map(end, |(token, span)| (token, span));
 
-    expression().parse(input).into_result().map_err(|errors| {
+    let binding = name()
+        .then_ignore(just(Token::Bind))
+        .then(expression())
+        .then_ignore(just(Token::Semicolon))
+        .map(|((name, span), initializer)| Binding {
+            name,
+            span,
+            initializer,
+        });
+    let program = binding.repeated().collect().then(expression());
+
+    program.parse(input).into_result().map_err(|errors| {
         errors
             .into_iter()
             .map(|error| SyntaxError {
@@ -89,9 +141,19 @@ fn parse_expression(source: &str) -> Result<Expr, Vec<SyntaxError>> {
     })
 }
 
-fn expression<'src, I>() -> impl Parser<'src, I, Expr, extra::Err<Rich<'src, Token<'src>>>>
+fn name<'src, I>() -> impl Parser<'src, I, (String, Range<usize>), ParseError<'src>> + Clone
 where
     I: ValueInput<'src, Token = Token<'src>, Span = SimpleSpan>,
+{
+    select! { Token::Identifier(name) => name }
+        .labelled("identifier")
+        .spanned()
+        .map(|name: Spanned<&str>| (name.inner.to_owned(), name.span.into_range()))
+}
+
+fn expression<'src, I>() -> impl Parser<'src, I, Expr, ParseError<'src>>
+where
+    I: ValueInput<'src, Token = Token<'src>, Span = SimpleSpan> + 'src,
 {
     recursive(|expr| {
         let integer = select! { Token::Int(digits) => digits }
@@ -105,7 +167,9 @@ where
                 })
             });
 
-        let atom = integer.or(expr.delimited_by(just(Token::LeftParen), just(Token::RightParen)));
+        let atom = integer
+            .or(name().map(|(name, span)| Expr::Name { name, span }))
+            .or(expr.delimited_by(just(Token::LeftParen), just(Token::RightParen)));
 
         let multiply_or_divide = choice((
             just(Token::Star).to(Operator::Mul),

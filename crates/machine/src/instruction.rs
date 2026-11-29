@@ -2,6 +2,8 @@
 #[derive(Debug)]
 pub enum Instruction {
     PushInt(i64),
+    BindLocal,
+    LoadLocal(usize),
     AddInt,
     SubInt,
     MulInt,

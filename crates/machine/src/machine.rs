@@ -14,10 +14,21 @@ impl Machine {
     /// Executes the instructions with a fresh operand stack and returns the value popped by `Return`.
     pub fn execute(&self) -> Result<Option<Value>, MachineError> {
         let mut stack = Vec::new();
+        let mut locals = Vec::new();
 
         for instruction in &self.instructions {
             match instruction {
                 Instruction::PushInt(value) => stack.push(*value),
+                Instruction::BindLocal => {
+                    locals.push(stack.pop().ok_or(MachineError::StackUnderflow)?);
+                }
+                Instruction::LoadLocal(slot) => {
+                    let value = locals
+                        .get(*slot)
+                        .ok_or(MachineError::InvalidLocalSlot(*slot))?;
+
+                    stack.push(*value);
+                }
                 Instruction::AddInt => {
                     let (left, right) = pop_operands(&mut stack)?;
                     let sum = left

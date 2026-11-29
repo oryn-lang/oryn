@@ -4,6 +4,8 @@ use thiserror::Error;
 pub enum MachineError {
     #[error("operand stack underflow")]
     StackUnderflow,
+    #[error("invalid local slot {0}")]
+    InvalidLocalSlot(usize),
     #[error("integer overflow")]
     IntegerOverflow,
     #[error("division by zero")]
