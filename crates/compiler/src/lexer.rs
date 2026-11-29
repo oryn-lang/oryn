@@ -9,6 +9,8 @@ pub(crate) enum Token<'src> {
     Int(&'src str),
     #[regex("[a-zA-Z_][a-zA-Z_0-9]*")]
     Identifier(&'src str),
+    #[token("return")]
+    Return,
     #[token(":=")]
     Bind,
     #[token(";")]
@@ -33,6 +35,7 @@ impl Display for Token<'_> {
         match self {
             Self::Int(digits) => f.write_str(digits),
             Self::Identifier(name) => f.write_str(name),
+            Self::Return => f.write_str("return"),
             Self::Bind => f.write_str(":="),
             Self::Semicolon => f.write_str(";"),
             Self::Plus => f.write_str("+"),

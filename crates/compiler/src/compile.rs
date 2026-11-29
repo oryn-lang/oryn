@@ -53,7 +53,7 @@ struct Binding {
 
 type ParseError<'src> = extra::Err<Rich<'src, Token<'src>>>;
 
-/// Compiles local bindings and a final expression into bytecode that returns its value.
+/// Compiles local bindings and an explicit return statement into bytecode.
 pub fn compile(source: &str) -> Result<Vec<Instruction>, Vec<SyntaxError>> {
     let (bindings, result) = parse_program(source)?;
     let mut locals = HashMap::new();
@@ -128,7 +128,10 @@ fn parse_program(source: &str) -> Result<(Vec<Binding>, Expr), Vec<SyntaxError>>
             span,
             initializer,
         });
-    let program = binding.repeated().collect().then(expression());
+    let return_statement = just(Token::Return)
+        .ignore_then(expression())
+        .then_ignore(just(Token::Semicolon));
+    let program = binding.repeated().collect().then(return_statement);
 
     program.parse(input).into_result().map_err(|errors| {
         errors

@@ -32,7 +32,7 @@ so `12 / 3 * 2` groups as `(12 / 3) * 2`. Parentheses can change the grouping.
 {{#include ../../crates/cli/tests/fixtures/arithmetic.on}}
 ```
 
-This expression evaluates to `8`. The term `7 / 2 * 4` groups as
+This file returns `8`. The term `7 / 2 * 4` groups as
 `(7 / 2) * 4`, so the quotient is truncated to `3` before multiplication.
 
 ### Overflow
