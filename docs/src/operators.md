@@ -15,20 +15,27 @@ their difference.
 
 `left * right` multiplies two integers and produces their product.
 
+### Division (`/`)
+
+`left / right` divides the left integer by the right integer and produces
+their quotient, truncated toward zero. For example, `7 / 2` evaluates to
+`3`, and `(0 - 7) / 2` evaluates to `-3`. A zero divisor causes a
+division-by-zero error.
+
 ### Grouping
 
-Multiplication binds more tightly than addition and subtraction, so
-`1 + 2 * 3` groups as `1 + (2 * 3)`. Operators at the same precedence
-group from left to right, so `8 - 3 + 2` groups as `(8 - 3) + 2`.
-Parentheses can change the grouping.
+Multiplication and division share a precedence level above addition and
+subtraction. Operators at the same precedence group from left to right,
+so `12 / 3 * 2` groups as `(12 / 3) * 2`. Parentheses can change the grouping.
 
 ```text
 {{#include ../../crates/cli/tests/fixtures/arithmetic.on}}
 ```
 
-This expression evaluates to `4`.
+This expression evaluates to `8`. The term `7 / 2 * 4` groups as
+`(7 / 2) * 4`, so the quotient is truncated to `3` before multiplication.
 
 ### Overflow
 
-If any sum, difference, or product falls outside the signed 64-bit integer range,
+If any arithmetic result falls outside the signed 64-bit integer range,
 evaluation fails with an integer overflow error.

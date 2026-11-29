@@ -45,6 +45,20 @@ impl Machine {
 
                     stack.push(product);
                 }
+                Instruction::DivInt => {
+                    let right = stack.pop().ok_or(MachineError::StackUnderflow)?;
+                    let left = stack.pop().ok_or(MachineError::StackUnderflow)?;
+
+                    if right == 0 {
+                        return Err(MachineError::DivisionByZero);
+                    }
+
+                    let quotient = left
+                        .checked_div(right)
+                        .ok_or(MachineError::IntegerOverflow)?;
+
+                    stack.push(quotient);
+                }
                 Instruction::Return => {
                     let value = stack.pop().ok_or(MachineError::StackUnderflow)?;
 

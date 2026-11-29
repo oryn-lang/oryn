@@ -6,6 +6,8 @@ pub enum MachineError {
     StackUnderflow,
     #[error("integer overflow")]
     IntegerOverflow,
+    #[error("division by zero")]
+    DivisionByZero,
     #[error("execution reached the end of the bytecode without a return instruction")]
     MissingReturn,
 }

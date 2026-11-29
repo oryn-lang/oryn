@@ -36,6 +36,7 @@ pub enum Operator {
     Add,
     Sub,
     Mul,
+    Div,
 }
 
 /// Compiles a single expression into bytecode that returns its value.
@@ -62,6 +63,7 @@ fn emit(expr: Expr, instructions: &mut Vec<Instruction>) {
                     Operator::Add => Instruction::AddInt,
                     Operator::Sub => Instruction::SubInt,
                     Operator::Mul => Instruction::MulInt,
+                    Operator::Div => Instruction::DivInt,
                 });
             }
         }
@@ -105,10 +107,13 @@ where
 
         let atom = integer.or(expr.delimited_by(just(Token::LeftParen), just(Token::RightParen)));
 
-        let multiply = just(Token::Star).to(Operator::Mul);
+        let multiply_or_divide = choice((
+            just(Token::Star).to(Operator::Mul),
+            just(Token::Slash).to(Operator::Div),
+        ));
         let product = atom
             .clone()
-            .then(multiply.then(atom).repeated().collect::<Vec<_>>())
+            .then(multiply_or_divide.then(atom).repeated().collect::<Vec<_>>())
             .map(Expr::chain);
 
         let add_or_subtract = choice((

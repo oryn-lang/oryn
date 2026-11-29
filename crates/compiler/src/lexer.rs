@@ -13,6 +13,8 @@ pub(crate) enum Token<'src> {
     Minus,
     #[token("*")]
     Star,
+    #[token("/")]
+    Slash,
     #[token("(")]
     LeftParen,
     #[token(")")]
@@ -27,6 +29,7 @@ impl Display for Token<'_> {
             Self::Plus => f.write_str("+"),
             Self::Minus => f.write_str("-"),
             Self::Star => f.write_str("*"),
+            Self::Slash => f.write_str("/"),
             Self::LeftParen => f.write_str("("),
             Self::RightParen => f.write_str(")"),
             Self::Invalid(text) => write!(f, "{}", text.escape_debug()),

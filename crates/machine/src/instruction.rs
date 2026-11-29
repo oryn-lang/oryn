@@ -5,5 +5,6 @@ pub enum Instruction {
     AddInt,
     SubInt,
     MulInt,
+    DivInt,
     Return,
 }
