@@ -5,3 +5,6 @@ devenv.local.yaml
 
 # direnv
 .direnv
+
+# rust
+target/
