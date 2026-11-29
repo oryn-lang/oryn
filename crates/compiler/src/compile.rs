@@ -36,13 +36,16 @@ impl Expr {
     }
 }
 
-/// An arithmetic operator between two expressions.
+/// A binary operator between two expressions.
 #[derive(Debug, Clone, Copy)]
 pub enum Operator {
     Add,
     Sub,
     Mul,
     Div,
+    Gt,
+    Lt,
+    Eq,
 }
 
 struct Binding {
@@ -108,6 +111,9 @@ fn emit(
                     Operator::Sub => Instruction::SubInt,
                     Operator::Mul => Instruction::MulInt,
                     Operator::Div => Instruction::DivInt,
+                    Operator::Gt => Instruction::IntGt,
+                    Operator::Lt => Instruction::IntLt,
+                    Operator::Eq => Instruction::IntEq,
                 });
             }
         }
@@ -192,9 +198,25 @@ where
             just(Token::Minus).to(Operator::Sub),
         ));
 
-        product
+        let sum = product
             .clone()
             .then(add_or_subtract.then(product).repeated().collect::<Vec<_>>())
+            .map(Expr::chain);
+
+        // Compare complete arithmetic expressions and allow one comparison at this level.
+        let comparison = choice((
+            just(Token::GreaterThan).to(Operator::Gt),
+            just(Token::LessThan).to(Operator::Lt),
+            just(Token::EqualEqual).to(Operator::Eq),
+        ));
+        sum.clone()
+            .then(
+                comparison
+                    .then(sum)
+                    .repeated()
+                    .at_most(1)
+                    .collect::<Vec<_>>(),
+            )
             .map(Expr::chain)
     })
 }

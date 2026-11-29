@@ -8,6 +8,8 @@ pub enum MachineError {
     InvalidLocalSlot(usize),
     #[error("integer overflow")]
     IntegerOverflow,
+    #[error("invalid arithmetic type")]
+    InvalidArithmeticType,
     #[error("division by zero")]
     DivisionByZero,
     #[error("execution reached the end of the bytecode without a return or halt instruction")]

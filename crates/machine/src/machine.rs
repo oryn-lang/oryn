@@ -18,7 +18,7 @@ impl Machine {
 
         for instruction in &self.instructions {
             match instruction {
-                Instruction::PushInt(value) => stack.push(*value),
+                Instruction::PushInt(value) => stack.push(Value::Int(*value)),
                 Instruction::BindLocal => {
                     locals.push(stack.pop().ok_or(MachineError::StackUnderflow)?);
                 }
@@ -30,31 +30,31 @@ impl Machine {
                     stack.push(*value);
                 }
                 Instruction::AddInt => {
-                    let (left, right) = pop_operands(&mut stack)?;
+                    let (left, right) = pop_int_operands(&mut stack)?;
                     let sum = left
                         .checked_add(right)
                         .ok_or(MachineError::IntegerOverflow)?;
 
-                    stack.push(sum);
+                    stack.push(Value::Int(sum));
                 }
                 Instruction::SubInt => {
-                    let (left, right) = pop_operands(&mut stack)?;
+                    let (left, right) = pop_int_operands(&mut stack)?;
                     let difference = left
                         .checked_sub(right)
                         .ok_or(MachineError::IntegerOverflow)?;
 
-                    stack.push(difference);
+                    stack.push(Value::Int(difference));
                 }
                 Instruction::MulInt => {
-                    let (left, right) = pop_operands(&mut stack)?;
+                    let (left, right) = pop_int_operands(&mut stack)?;
                     let product = left
                         .checked_mul(right)
                         .ok_or(MachineError::IntegerOverflow)?;
 
-                    stack.push(product);
+                    stack.push(Value::Int(product));
                 }
                 Instruction::DivInt => {
-                    let (left, right) = pop_operands(&mut stack)?;
+                    let (left, right) = pop_int_operands(&mut stack)?;
 
                     if right == 0 {
                         return Err(MachineError::DivisionByZero);
@@ -64,12 +64,27 @@ impl Machine {
                         .checked_div(right)
                         .ok_or(MachineError::IntegerOverflow)?;
 
-                    stack.push(quotient);
+                    stack.push(Value::Int(quotient));
+                }
+                Instruction::IntGt => {
+                    let (left, right) = pop_int_operands(&mut stack)?;
+
+                    stack.push(Value::Bool(left > right));
+                }
+                Instruction::IntLt => {
+                    let (left, right) = pop_int_operands(&mut stack)?;
+
+                    stack.push(Value::Bool(left < right));
+                }
+                Instruction::IntEq => {
+                    let (left, right) = pop_int_operands(&mut stack)?;
+
+                    stack.push(Value::Bool(left == right));
                 }
                 Instruction::Return => {
                     let value = stack.pop().ok_or(MachineError::StackUnderflow)?;
 
-                    return Ok(Some(Value::Int(value)));
+                    return Ok(Some(value));
                 }
                 Instruction::Halt => return Ok(None),
             }
@@ -79,9 +94,12 @@ impl Machine {
     }
 }
 
-fn pop_operands(stack: &mut Vec<i64>) -> Result<(i64, i64), MachineError> {
+fn pop_int_operands(stack: &mut Vec<Value>) -> Result<(i64, i64), MachineError> {
     let right = stack.pop().ok_or(MachineError::StackUnderflow)?;
     let left = stack.pop().ok_or(MachineError::StackUnderflow)?;
 
-    Ok((left, right))
+    match (left, right) {
+        (Value::Int(left), Value::Int(right)) => Ok((left, right)),
+        _ => Err(MachineError::InvalidArithmeticType),
+    }
 }

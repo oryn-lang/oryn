@@ -24,6 +24,12 @@ pub(crate) enum Token<'src> {
     Star,
     #[token("/")]
     Slash,
+    #[token(">")]
+    GreaterThan,
+    #[token("<")]
+    LessThan,
+    #[token("==")]
+    EqualEqual,
     #[token("(")]
     LeftParen,
     #[token(")")]
@@ -43,6 +49,9 @@ impl Display for Token<'_> {
             Self::Minus => f.write_str("-"),
             Self::Star => f.write_str("*"),
             Self::Slash => f.write_str("/"),
+            Self::GreaterThan => f.write_str(">"),
+            Self::LessThan => f.write_str("<"),
+            Self::EqualEqual => f.write_str("=="),
             Self::LeftParen => f.write_str("("),
             Self::RightParen => f.write_str(")"),
             Self::Invalid(text) => write!(f, "{}", text.escape_debug()),

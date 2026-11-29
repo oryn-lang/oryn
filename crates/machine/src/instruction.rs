@@ -8,6 +8,9 @@ pub enum Instruction {
     SubInt,
     MulInt,
     DivInt,
+    IntGt,
+    IntLt,
+    IntEq,
     Return,
     Halt,
 }

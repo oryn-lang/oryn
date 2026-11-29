@@ -39,3 +39,13 @@ This file returns `8`. The term `7 / 2 * 4` groups as
 
 If any arithmetic result falls outside the signed 64-bit integer range,
 evaluation fails with an integer overflow error.
+
+## Integer comparisons
+
+`left > right` tests whether the left integer is greater than the right.
+`left < right` tests whether it is less. `left == right` tests whether the
+two integers are equal. Each comparison returns `true` or `false`.
+
+Comparisons bind less tightly than arithmetic, so `2 + 3 == 5` compares
+`(2 + 3)` with `5`. Write one comparison at a time. A chain such as
+`1 < 2 < 3` is a syntax error.
