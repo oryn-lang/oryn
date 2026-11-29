@@ -27,6 +27,15 @@ impl Machine {
 
                     stack.push(sum);
                 }
+                Instruction::SubInt => {
+                    let right = stack.pop().ok_or(MachineError::StackUnderflow)?;
+                    let left = stack.pop().ok_or(MachineError::StackUnderflow)?;
+                    let diff = left
+                        .checked_sub(right)
+                        .ok_or(MachineError::IntegerOverflow)?;
+
+                    stack.push(diff);
+                }
                 Instruction::Return => {
                     let value = stack.pop().ok_or(MachineError::StackUnderflow)?;
 

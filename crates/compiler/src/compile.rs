@@ -17,6 +17,7 @@ pub enum Expr {
 #[derive(Debug, Clone, Copy)]
 pub enum Operator {
     Add,
+    Sub,
 }
 
 /// Compiles a single expression into bytecode that returns its value.
@@ -41,6 +42,7 @@ fn emit(expr: Expr, instructions: &mut Vec<Instruction>) {
 
                 instructions.push(match operator {
                     Operator::Add => Instruction::AddInt,
+                    Operator::Sub => Instruction::SubInt,
                 });
             }
         }
@@ -76,15 +78,10 @@ fn expression<'src>() -> impl Parser<'src, &'src str, Expr, extra::Err<Rich<'src
             .or(expr.delimited_by(just('(').padded(), just(')').padded()))
             .padded();
 
+        let operator = choice((just('+').to(Operator::Add), just('-').to(Operator::Sub))).padded();
+
         atom.clone()
-            .then(
-                just('+')
-                    .to(Operator::Add)
-                    .padded()
-                    .then(atom)
-                    .repeated()
-                    .collect::<Vec<_>>(),
-            )
+            .then(operator.then(atom).repeated().collect::<Vec<_>>())
             .map(|(first, rest)| {
                 if rest.is_empty() {
                     first

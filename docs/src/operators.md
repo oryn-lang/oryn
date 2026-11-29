@@ -4,15 +4,26 @@
 
 ### Addition (`+`)
 
-`left + right` adds two integers and produces their sum. If the sum falls
-outside the signed 64-bit integer range, evaluation fails with an integer
-overflow error.
+`left + right` adds two integers and produces their sum.
 
-Addition groups from left to right. The expression `1 + 2 + 3` is equivalent
-to `(1 + 2) + 3`. Parentheses can change the grouping.
+### Subtraction (`-`)
+
+`left - right` subtracts the right integer from the left integer and produces
+their difference.
+
+### Grouping
+
+Addition and subtraction have the same precedence and group from left to
+right. For example, `8 - 3 + 2` groups as `(8 - 3) + 2`. Parentheses can
+change the grouping.
 
 ```text
-{{#include ../../crates/cli/tests/fixtures/addition.on}}
+{{#include ../../crates/cli/tests/fixtures/arithmetic.on}}
 ```
 
-This expression evaluates to `10`.
+This expression evaluates to `-2`.
+
+### Overflow
+
+If any sum or difference falls outside the signed 64-bit integer range,
+evaluation fails with an integer overflow error.
