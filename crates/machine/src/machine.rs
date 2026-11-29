@@ -19,8 +19,7 @@ impl Machine {
             match instruction {
                 Instruction::PushInt(value) => stack.push(*value),
                 Instruction::AddInt => {
-                    let right = stack.pop().ok_or(MachineError::StackUnderflow)?;
-                    let left = stack.pop().ok_or(MachineError::StackUnderflow)?;
+                    let (left, right) = pop_operands(&mut stack)?;
                     let sum = left
                         .checked_add(right)
                         .ok_or(MachineError::IntegerOverflow)?;
@@ -28,17 +27,15 @@ impl Machine {
                     stack.push(sum);
                 }
                 Instruction::SubInt => {
-                    let right = stack.pop().ok_or(MachineError::StackUnderflow)?;
-                    let left = stack.pop().ok_or(MachineError::StackUnderflow)?;
-                    let diff = left
+                    let (left, right) = pop_operands(&mut stack)?;
+                    let difference = left
                         .checked_sub(right)
                         .ok_or(MachineError::IntegerOverflow)?;
 
-                    stack.push(diff);
+                    stack.push(difference);
                 }
                 Instruction::MulInt => {
-                    let right = stack.pop().ok_or(MachineError::StackUnderflow)?;
-                    let left = stack.pop().ok_or(MachineError::StackUnderflow)?;
+                    let (left, right) = pop_operands(&mut stack)?;
                     let product = left
                         .checked_mul(right)
                         .ok_or(MachineError::IntegerOverflow)?;
@@ -46,8 +43,7 @@ impl Machine {
                     stack.push(product);
                 }
                 Instruction::DivInt => {
-                    let right = stack.pop().ok_or(MachineError::StackUnderflow)?;
-                    let left = stack.pop().ok_or(MachineError::StackUnderflow)?;
+                    let (left, right) = pop_operands(&mut stack)?;
 
                     if right == 0 {
                         return Err(MachineError::DivisionByZero);
@@ -69,4 +65,11 @@ impl Machine {
 
         Err(MachineError::MissingReturn)
     }
+}
+
+fn pop_operands(stack: &mut Vec<i64>) -> Result<(i64, i64), MachineError> {
+    let right = stack.pop().ok_or(MachineError::StackUnderflow)?;
+    let left = stack.pop().ok_or(MachineError::StackUnderflow)?;
+
+    Ok((left, right))
 }
