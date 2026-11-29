@@ -1,7 +1,11 @@
-use chumsky::prelude::*;
+use chumsky::{
+    input::{Stream, ValueInput},
+    prelude::*,
+};
+use logos::Logos;
 use oryn_machine::Instruction;
 
-use crate::error::SyntaxError;
+use crate::{error::SyntaxError, lexer::Token};
 
 /// An integer expression parsed from Oryn source.
 #[derive(Debug)]
@@ -50,7 +54,14 @@ fn emit(expr: Expr, instructions: &mut Vec<Instruction>) {
 }
 
 fn parse_expression(source: &str) -> Result<Expr, Vec<SyntaxError>> {
-    expression().parse(source).into_result().map_err(|errors| {
+    let tokens = Token::lexer(source).spanned().map(|(token, span)| {
+        let token = token.unwrap_or_else(|_| Token::Invalid(&source[span.clone()]));
+        (token, SimpleSpan::from(span))
+    });
+    let end = SimpleSpan::from(source.len()..source.len());
+    let input = Stream::from_iter(tokens).map(end, |(token, span)| (token, span));
+
+    expression().parse(input).into_result().map_err(|errors| {
         errors
             .into_iter()
             .map(|error| SyntaxError {
@@ -61,9 +72,12 @@ fn parse_expression(source: &str) -> Result<Expr, Vec<SyntaxError>> {
     })
 }
 
-fn expression<'src>() -> impl Parser<'src, &'src str, Expr, extra::Err<Rich<'src, char>>> {
+fn expression<'src, I>() -> impl Parser<'src, I, Expr, extra::Err<Rich<'src, Token<'src>>>>
+where
+    I: ValueInput<'src, Token = Token<'src>, Span = SimpleSpan>,
+{
     recursive(|expr| {
-        let integer = text::int(10)
+        let integer = select! { Token::Int(digits) => digits }
             .labelled("integer literal")
             .try_map(|digits: &str, span| {
                 digits.parse::<i64>().map(Expr::Int).map_err(|_| {
@@ -74,11 +88,12 @@ fn expression<'src>() -> impl Parser<'src, &'src str, Expr, extra::Err<Rich<'src
                 })
             });
 
-        let atom = integer
-            .or(expr.delimited_by(just('(').padded(), just(')').padded()))
-            .padded();
+        let atom = integer.or(expr.delimited_by(just(Token::LeftParen), just(Token::RightParen)));
 
-        let operator = choice((just('+').to(Operator::Add), just('-').to(Operator::Sub))).padded();
+        let operator = choice((
+            just(Token::Plus).to(Operator::Add),
+            just(Token::Minus).to(Operator::Sub),
+        ));
 
         atom.clone()
             .then(operator.then(atom).repeated().collect::<Vec<_>>())
