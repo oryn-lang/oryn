@@ -1,0 +1,7 @@
+[book]
+title = "The Oryn Language"
+language = "en"
+
+[build]
+build-dir = "../target/oryn-book"
+create-missing = false
