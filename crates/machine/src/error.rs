@@ -6,6 +6,12 @@ pub enum MachineError {
     StackUnderflow,
     #[error("invalid local slot {0}")]
     InvalidLocalSlot(usize),
+    #[error("cannot drop {0} locals")]
+    InvalidLocalDrop(usize),
+    #[error("invalid jump target {0}")]
+    InvalidJumpTarget(usize),
+    #[error("expected a boolean condition")]
+    InvalidConditionType,
     #[error("integer overflow")]
     IntegerOverflow,
     #[error("invalid arithmetic type")]

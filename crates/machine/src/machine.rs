@@ -15,8 +15,10 @@ impl Machine {
     pub fn execute(&self) -> Result<Option<Value>, MachineError> {
         let mut stack = Vec::new();
         let mut locals = Vec::new();
+        let mut next_instruction = 0;
 
-        for instruction in &self.instructions {
+        while let Some(instruction) = self.instructions.get(next_instruction) {
+            next_instruction += 1;
             match instruction {
                 Instruction::PushInt(value) => stack.push(Value::Int(*value)),
                 Instruction::BindLocal => {
@@ -80,6 +82,35 @@ impl Machine {
                     let (left, right) = pop_int_operands(&mut stack)?;
 
                     stack.push(Value::Bool(left == right));
+                }
+                Instruction::Jump(target) => {
+                    if *target >= self.instructions.len() {
+                        return Err(MachineError::InvalidJumpTarget(*target));
+                    }
+
+                    next_instruction = *target;
+                }
+                Instruction::JumpIfFalse(target) => {
+                    let condition = stack.pop().ok_or(MachineError::StackUnderflow)?;
+                    let Value::Bool(condition) = condition else {
+                        return Err(MachineError::InvalidConditionType);
+                    };
+
+                    if !condition {
+                        if *target >= self.instructions.len() {
+                            return Err(MachineError::InvalidJumpTarget(*target));
+                        }
+
+                        next_instruction = *target;
+                    }
+                }
+                Instruction::DropLocals(count) => {
+                    let remaining = locals
+                        .len()
+                        .checked_sub(*count)
+                        .ok_or(MachineError::InvalidLocalDrop(*count))?;
+
+                    locals.truncate(remaining);
                 }
                 Instruction::Return => {
                     let value = stack.pop().ok_or(MachineError::StackUnderflow)?;

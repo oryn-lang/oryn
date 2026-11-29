@@ -54,36 +54,89 @@ struct Binding {
     initializer: Expr,
 }
 
+enum Statement {
+    Bind(Binding),
+    If {
+        condition: Expr,
+        body: Block,
+        els: Option<Block>,
+    },
+}
+
+struct Block {
+    statements: Vec<Statement>,
+    result: Option<Expr>,
+}
+
 type ParseError<'src> = extra::Err<Rich<'src, Token<'src>>>;
 
-/// Compiles local bindings and an optional return statement into bytecode.
+/// Compiles a source file into bytecode.
 pub fn compile(source: &str) -> Result<Vec<Instruction>, Vec<SyntaxError>> {
-    let (bindings, result) = parse_program(source)?;
-    let mut locals = HashMap::new();
+    let program = parse_program(source)?;
+    let returns = program.result.is_some();
     let mut instructions = Vec::new();
+    emit_block(program, &mut HashMap::new(), &mut instructions).map_err(|error| vec![error])?;
 
-    for binding in bindings {
-        if locals.contains_key(&binding.name) {
-            return Err(vec![SyntaxError {
-                span: binding.span,
-                message: format!("duplicate binding `{}`", binding.name),
-            }]);
-        }
-
-        // A binding enters scope after its initializer has been compiled.
-        emit(binding.initializer, &locals, &mut instructions).map_err(|error| vec![error])?;
-        locals.insert(binding.name, locals.len());
-        instructions.push(Instruction::BindLocal);
-    }
-
-    if let Some(result) = result {
-        emit(result, &locals, &mut instructions).map_err(|error| vec![error])?;
-        instructions.push(Instruction::Return);
-    } else {
+    if !returns {
         instructions.push(Instruction::Halt);
     }
 
     Ok(instructions)
+}
+
+fn emit_block(
+    block: Block,
+    locals: &mut HashMap<String, usize>,
+    instructions: &mut Vec<Instruction>,
+) -> Result<(), SyntaxError> {
+    for statement in block.statements {
+        match statement {
+            Statement::Bind(binding) => {
+                if locals.contains_key(&binding.name) {
+                    return Err(SyntaxError {
+                        span: binding.span,
+                        message: format!("duplicate binding `{}`", binding.name),
+                    });
+                }
+
+                // A binding enters scope after its initializer has been compiled.
+                emit(binding.initializer, locals, instructions)?;
+                locals.insert(binding.name, locals.len());
+                instructions.push(Instruction::BindLocal);
+            }
+            Statement::If {
+                condition,
+                body,
+                els,
+            } => {
+                emit(condition, locals, instructions)?;
+
+                let false_jump = instructions.len();
+                instructions.push(Instruction::JumpIfFalse(0));
+
+                emit_scoped_block(body, locals, instructions)?;
+
+                if let Some(els) = els {
+                    let end_jump = instructions.len();
+                    instructions.push(Instruction::Jump(0));
+
+                    instructions[false_jump] = Instruction::JumpIfFalse(instructions.len());
+
+                    emit_scoped_block(els, locals, instructions)?;
+                    instructions[end_jump] = Instruction::Jump(instructions.len());
+                } else {
+                    instructions[false_jump] = Instruction::JumpIfFalse(instructions.len());
+                }
+            }
+        }
+    }
+
+    if let Some(result) = block.result {
+        emit(result, locals, instructions)?;
+        instructions.push(Instruction::Return);
+    }
+
+    Ok(())
 }
 
 fn emit(
@@ -118,10 +171,29 @@ fn emit(
             }
         }
     }
+
     Ok(())
 }
 
-fn parse_program(source: &str) -> Result<(Vec<Binding>, Option<Expr>), Vec<SyntaxError>> {
+fn emit_scoped_block(
+    block: Block,
+    locals: &HashMap<String, usize>,
+    instructions: &mut Vec<Instruction>,
+) -> Result<(), SyntaxError> {
+    let mut block_locals = locals.clone();
+    let returns = block.result.is_some();
+
+    emit_block(block, &mut block_locals, instructions)?;
+
+    let new_locals = block_locals.len() - locals.len();
+    if !returns && new_locals > 0 {
+        instructions.push(Instruction::DropLocals(new_locals));
+    }
+
+    Ok(())
+}
+
+fn parse_program(source: &str) -> Result<Block, Vec<SyntaxError>> {
     let tokens = Token::lexer(source).spanned().map(|(token, span)| {
         let token = token.unwrap_or_else(|_| Token::Invalid(&source[span.clone()]));
         (token, SimpleSpan::from(span))
@@ -129,19 +201,7 @@ fn parse_program(source: &str) -> Result<(Vec<Binding>, Option<Expr>), Vec<Synta
     let end = SimpleSpan::from(source.len()..source.len());
     let input = Stream::from_iter(tokens).map(end, |(token, span)| (token, span));
 
-    let binding = name()
-        .then_ignore(just(Token::Bind))
-        .then(expression())
-        .then_ignore(just(Token::Semicolon))
-        .map(|((name, span), initializer)| Binding {
-            name,
-            span,
-            initializer,
-        });
-    let return_statement = just(Token::Return)
-        .ignore_then(expression())
-        .then_ignore(just(Token::Semicolon));
-    let program = binding.repeated().collect().then(return_statement.or_not());
+    let program = block();
 
     program.parse(input).into_result().map_err(|errors| {
         errors
@@ -151,6 +211,46 @@ fn parse_program(source: &str) -> Result<(Vec<Binding>, Option<Expr>), Vec<Synta
                 message: error.reason().to_string(),
             })
             .collect()
+    })
+}
+
+fn block<'src, I>() -> impl Parser<'src, I, Block, ParseError<'src>>
+where
+    I: ValueInput<'src, Token = Token<'src>, Span = SimpleSpan> + 'src,
+{
+    recursive(|block| {
+        let expr = expression();
+        let binding = name()
+            .then_ignore(just(Token::Bind))
+            .then(expr.clone())
+            .then_ignore(just(Token::Semicolon))
+            .map(|((name, span), initializer)| {
+                Statement::Bind(Binding {
+                    name,
+                    span,
+                    initializer,
+                })
+            });
+        let braced_block = block.delimited_by(just(Token::LeftBrace), just(Token::RightBrace));
+        let conditional = just(Token::If)
+            .ignore_then(expr.clone())
+            .then(braced_block.clone())
+            .then(just(Token::Else).ignore_then(braced_block).or_not())
+            .map(|((condition, body), els)| Statement::If {
+                condition,
+                body,
+                els,
+            });
+        let return_statement = just(Token::Return)
+            .ignore_then(expr)
+            .then_ignore(just(Token::Semicolon));
+
+        binding
+            .or(conditional)
+            .repeated()
+            .collect()
+            .then(return_statement.or_not())
+            .map(|(statements, result)| Block { statements, result })
     })
 }
 
@@ -164,7 +264,7 @@ where
         .map(|name: Spanned<&str>| (name.inner.to_owned(), name.span.into_range()))
 }
 
-fn expression<'src, I>() -> impl Parser<'src, I, Expr, ParseError<'src>>
+fn expression<'src, I>() -> impl Parser<'src, I, Expr, ParseError<'src>> + Clone
 where
     I: ValueInput<'src, Token = Token<'src>, Span = SimpleSpan> + 'src,
 {

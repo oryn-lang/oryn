@@ -1,0 +1,16 @@
+if 1 > 2 {
+    skipped := 1 / 0;
+}
+
+if 3 > 2 {
+    temporary := 7;
+} else {
+    <- 0;
+}
+
+result := 42;
+if result < 42 {
+    <- 0;
+} else {
+    <- result;
+}
