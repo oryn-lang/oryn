@@ -4,6 +4,7 @@ use logos::Logos;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Logos)]
 #[logos(skip r"\p{White_Space}+")]
+#[logos(skip(r"//[^\r\n]*", allow_greedy = true))]
 pub(crate) enum Token<'src> {
     #[regex("0|[1-9][0-9]*")]
     Int(&'src str),
