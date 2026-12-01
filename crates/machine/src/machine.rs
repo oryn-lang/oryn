@@ -21,6 +21,7 @@ impl Machine {
             next_instruction += 1;
             match instruction {
                 Instruction::PushInt(value) => stack.push(Value::Int(*value)),
+                Instruction::PushBool(value) => stack.push(Value::Bool(*value)),
                 Instruction::BindLocal => {
                     locals.push(stack.pop().ok_or(MachineError::StackUnderflow)?);
                 }

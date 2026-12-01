@@ -17,6 +17,9 @@ before the return statement.
 `true`. If the condition is `false`, Oryn runs the optional `else` block
 or continues after the statement. The condition must be a boolean.
 
+The boolean literals are `true` and `false`. You can bind them to names or
+use them directly as conditions.
+
 ```text
 score := 42;
 if score > 40 {

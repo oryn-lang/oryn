@@ -9,10 +9,11 @@ use oryn_machine::Instruction;
 
 use crate::{error::SyntaxError, lexer::Token};
 
-/// An integer expression parsed from Oryn source.
+/// An expression parsed from Oryn source.
 #[derive(Debug)]
 pub enum Expr {
     Int(i64),
+    Bool(bool),
     Name {
         name: String,
         span: Range<usize>,
@@ -146,6 +147,7 @@ fn emit(
 ) -> Result<(), SyntaxError> {
     match expr {
         Expr::Int(value) => instructions.push(Instruction::PushInt(value)),
+        Expr::Bool(value) => instructions.push(Instruction::PushBool(value)),
         Expr::Name { name, span } => {
             let slot = locals.get(&name).ok_or_else(|| SyntaxError {
                 span,
@@ -280,7 +282,13 @@ where
                 })
             });
 
+        let boolean = select! {
+            Token::True => Expr::Bool(true),
+            Token::False => Expr::Bool(false),
+        };
+
         let atom = integer
+            .or(boolean)
             .or(name().map(|(name, span)| Expr::Name { name, span }))
             .or(expr.delimited_by(just(Token::LeftParen), just(Token::RightParen)));
 

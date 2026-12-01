@@ -2,6 +2,7 @@
 #[derive(Debug)]
 pub enum Instruction {
     PushInt(i64),
+    PushBool(bool),
     BindLocal,
     LoadLocal(usize),
     AddInt,
