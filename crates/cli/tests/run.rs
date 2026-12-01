@@ -3,6 +3,18 @@ use std::path::Path;
 use assert_cmd::cargo::cargo_bin_cmd;
 
 #[test]
+fn run_prints_a_string_binding() {
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/strings.on");
+
+    cargo_bin_cmd!("oryn")
+        .arg("run")
+        .arg(source)
+        .assert()
+        .success()
+        .stdout("hello, 世界\n");
+}
+
+#[test]
 fn run_short_circuits_boolean_operators_and_respects_precedence() {
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/boolean.on");
 

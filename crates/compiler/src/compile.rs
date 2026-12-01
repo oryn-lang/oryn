@@ -13,6 +13,7 @@ use crate::{error::SyntaxError, lexer::Token};
 #[derive(Debug)]
 pub enum Expr {
     Int(i64),
+    String(String),
     Bool(bool),
     Not {
         count: usize,
@@ -194,6 +195,7 @@ fn emit(
 ) -> Result<(), SyntaxError> {
     match expr {
         Expr::Int(value) => instructions.push(Instruction::PushInt(value)),
+        Expr::String(value) => instructions.push(Instruction::PushString(value)),
         Expr::Bool(value) => instructions.push(Instruction::PushBool(value)),
         Expr::Not { count, operand } => {
             emit(*operand, locals, instructions)?;
@@ -376,7 +378,12 @@ where
             Token::False => Expr::Bool(false),
         };
 
+        let string =
+            select! { Token::String(text) => Expr::String(text[1..text.len() - 1].to_owned()) }
+                .labelled("string literal");
+
         let atom = integer
+            .or(string)
             .or(boolean)
             .or(name().map(|(name, span)| Expr::Name { name, span }))
             .or(expr.delimited_by(just(Token::LeftParen), just(Token::RightParen)));

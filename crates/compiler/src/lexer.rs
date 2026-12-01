@@ -8,6 +8,8 @@ use logos::Logos;
 pub(crate) enum Token<'src> {
     #[regex("0|[1-9][0-9]*")]
     Int(&'src str),
+    #[regex(r#""[^"\\\r\n\x0B\x0C\u{0085}\u{2028}\u{2029}]*""#)]
+    String(&'src str),
     #[token("true")]
     True,
     #[token("false")]
@@ -67,6 +69,7 @@ impl Display for Token<'_> {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::Int(digits) => f.write_str(digits),
+            Self::String(text) => write!(f, "{}", text.escape_debug()),
             Self::True => f.write_str("true"),
             Self::False => f.write_str("false"),
             Self::Bang => f.write_str("!"),

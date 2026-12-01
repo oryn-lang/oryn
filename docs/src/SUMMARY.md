@@ -1,5 +1,8 @@
 # Summary
 
-- [Source files](source-files.md)
+- [Syntax](syntax.md)
+- [Values](values.md)
 - [Operators](operators.md)
 - [Local bindings](bindings.md)
+- [Control flow](control-flow.md)
+- [Output](output.md)
