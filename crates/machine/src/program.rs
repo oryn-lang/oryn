@@ -5,6 +5,7 @@ use crate::{Instruction, ValueKind};
 pub struct Program {
     pub entry: Vec<Instruction>,
     pub functions: Vec<Function>,
+    pub structs: Vec<StructLayout>,
 }
 
 impl From<Vec<Instruction>> for Program {
@@ -12,6 +13,7 @@ impl From<Vec<Instruction>> for Program {
         Self {
             entry,
             functions: Vec::new(),
+            structs: Vec::new(),
         }
     }
 }
@@ -19,7 +21,38 @@ impl From<Vec<Instruction>> for Program {
 #[derive(Debug)]
 pub struct Function {
     pub name: String,
-    pub parameters: Vec<ValueKind>,
-    pub result: ValueKind,
+    pub parameters: Vec<Type>,
+    pub result: Type,
     pub instructions: Vec<Instruction>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Type {
+    Int,
+    Bool,
+    String,
+    Struct(usize),
+}
+
+impl Type {
+    pub fn kind(self) -> ValueKind {
+        match self {
+            Self::Int => ValueKind::Int,
+            Self::Bool => ValueKind::Bool,
+            Self::String => ValueKind::String,
+            Self::Struct(_) => ValueKind::Struct,
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct StructLayout {
+    pub name: String,
+    pub fields: Vec<StructField>,
+}
+
+#[derive(Debug)]
+pub struct StructField {
+    pub name: String,
+    pub kind: Type,
 }

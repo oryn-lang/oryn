@@ -1,7 +1,7 @@
 # Functions
 
 Declare a function at file scope with a name, typed parameters, and a
-return type. The available type names are `Int`, `Bool`, and `Str`.
+return type. Use `Int`, `Bool`, `Str`, or the name of a [struct](structs.md).
 
 ```text
 {{#include ../../examples/fibonacci.on}}

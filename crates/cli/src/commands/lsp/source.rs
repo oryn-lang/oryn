@@ -1,12 +1,14 @@
-use std::ops::Range;
+use std::{ops::Range, sync::OnceLock};
 
-use oryn_compiler::Token;
+use oryn_compiler::{StructSymbols, Token, struct_symbols};
+use oryn_machine::NativeFunctions;
 use tower_lsp::lsp_types::{Position, Range as LspRange};
 
 pub(super) struct Document {
     pub(super) text: String,
     pub(super) version: i32,
     line_starts: Vec<usize>,
+    struct_symbols: OnceLock<StructSymbols>,
 }
 
 impl Document {
@@ -24,7 +26,13 @@ impl Document {
             text,
             version,
             line_starts,
+            struct_symbols: OnceLock::new(),
         }
+    }
+
+    pub(super) fn struct_symbols(&self) -> &StructSymbols {
+        self.struct_symbols
+            .get_or_init(|| struct_symbols(&self.text, Some(&NativeFunctions::with_defaults())))
     }
 
     pub(super) fn range(&self, span: &Range<usize>) -> LspRange {

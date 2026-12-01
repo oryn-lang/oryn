@@ -1,12 +1,13 @@
-use std::collections::HashMap;
+use std::{cell::RefCell, collections::HashMap};
 
 use oryn_machine::{Function, Instruction, NativeFunctions, Program};
 
 use crate::{
-    SyntaxError,
+    StructSymbols, SyntaxError,
     ast::{Block, Statement},
     emit::{CompileContext, FunctionSignature, Local, emit_block},
     parser::parse_program,
+    types::StructTypes,
 };
 
 /// Compiles a source file into bytecode. Pass `None` to compile without native functions.
@@ -15,17 +16,44 @@ pub fn compile(
     natives: Option<&NativeFunctions<'_>>,
 ) -> Result<Program, Vec<SyntaxError>> {
     let program = parse_program(source)?;
-    emit_program(program, natives).map_err(|error| vec![error])
+    emit_program(program, natives, None).map_err(|error| vec![error])
+}
+
+/// Resolves struct symbols, retaining those found before a semantic error.
+pub fn struct_symbols(source: &str, natives: Option<&NativeFunctions<'_>>) -> StructSymbols {
+    let symbols = RefCell::new(StructSymbols::default());
+
+    if let Ok(program) = parse_program(source) {
+        let _ = emit_program(program, natives, Some(&symbols));
+    }
+
+    symbols.into_inner()
 }
 
 fn emit_program(
     program: Block,
     natives: Option<&NativeFunctions<'_>>,
+    symbols: Option<&RefCell<StructSymbols>>,
 ) -> Result<Program, SyntaxError> {
     let mut signatures = HashMap::new();
+    let mut struct_declarations = Vec::new();
+    let mut remaining = Vec::new();
+    for statement in program.statements {
+        match statement {
+            Statement::Struct(declaration) => struct_declarations.push(declaration),
+            _ => remaining.push(statement),
+        }
+    }
+    if let Some(symbols) = symbols {
+        symbols
+            .borrow_mut()
+            .collect(&struct_declarations, &remaining);
+    }
+    let structs = StructTypes::collect(struct_declarations)?;
+
     let mut declarations = Vec::new();
     let mut statements = Vec::new();
-    for statement in program.statements {
+    for statement in remaining {
         let Statement::Function(declaration) = statement else {
             statements.push(statement);
             continue;
@@ -48,9 +76,9 @@ fn emit_program(
                 parameters: declaration
                     .parameters
                     .iter()
-                    .map(|parameter| parameter.kind)
-                    .collect(),
-                result: declaration.result,
+                    .map(|parameter| structs.resolve(&parameter.kind))
+                    .collect::<Result<_, _>>()?,
+                result: structs.resolve(&declaration.result)?,
             },
         );
         declarations.push(declaration);
@@ -58,8 +86,10 @@ fn emit_program(
 
     let context = CompileContext {
         functions: &signatures,
+        structs: &structs,
         natives,
         return_kind: None,
+        symbols,
     };
     let returns = program.result.is_some();
     let mut entry = Vec::new();
@@ -86,7 +116,7 @@ fn emit_program(
                     parameter.name.clone(),
                     Local {
                         slot,
-                        kind: parameter.kind,
+                        kind: signature.parameters[slot],
                         mutable: false,
                     },
                 )
@@ -124,7 +154,11 @@ fn emit_program(
         });
     }
 
-    Ok(Program { entry, functions })
+    Ok(Program {
+        entry,
+        functions,
+        structs: structs.layouts,
+    })
 }
 
 impl Block {
@@ -281,8 +315,57 @@ mod tests {
     }
 
     #[test]
+    fn rejects_wrong_struct_types_and_invalid_fields() {
+        let cases = [
+            (
+                "A :: { n: Int } B :: { n: Int } read(a: A) -> Int { <- a.n; } <- read(B { n: 1 });",
+                "expected A, found B",
+            ),
+            (
+                "A :: { n: Int } a := A { n: true };",
+                "expected integer, found boolean",
+            ),
+            (
+                "A :: { n: Int } a := A { n: 1, n: 2 };",
+                "duplicate field `n`",
+            ),
+            (
+                "A :: { n: Int, b: Bool } a := A { n: 1 };",
+                "missing field `b` in `A`",
+            ),
+            (
+                "A :: { n: Int } <- A { n: 1 }.missing;",
+                "unknown field `missing` on `A`",
+            ),
+            (
+                "A :: { n: Int } a := A { n: 1 }; a.n = 2;",
+                "cannot assign to immutable binding `a`",
+            ),
+            (
+                "A :: { n: Int } a :~ A { n: 1 }; a.n = false;",
+                "expected integer, found boolean",
+            ),
+            (
+                "A :: { n: Int } a :~ A { n: 1 }; a.missing = 2;",
+                "unknown field `missing` on `A`",
+            ),
+        ];
+
+        for (source, expected) in cases {
+            let errors = compile(source, None).unwrap_err();
+            assert_eq!(errors[0].message(), expected, "{source}");
+        }
+    }
+
+    #[test]
     fn language_conformance() {
         let cases = [
+            (
+                "structs",
+                include_str!("../../../examples/structs.on"),
+                "100\n80\n100\n60\n",
+                None,
+            ),
             (
                 "while",
                 include_str!("../../../tests/conformance/while.on"),

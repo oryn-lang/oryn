@@ -16,6 +16,8 @@ pub(super) const TOKEN_TYPES: &[SemanticTokenType] = &[
     SemanticTokenType::new("parameter"),
     SemanticTokenType::new("operator"),
     SemanticTokenType::new("punctuation"),
+    SemanticTokenType::TYPE,
+    SemanticTokenType::PROPERTY,
 ];
 
 #[repr(u32)]
@@ -29,6 +31,8 @@ enum Kind {
     Parameter,
     Operator,
     Punctuation,
+    Type,
+    Property,
 }
 
 pub(super) fn highlight(document: &Document) -> Vec<SemanticToken> {
@@ -37,9 +41,22 @@ pub(super) fn highlight(document: &Document) -> Vec<SemanticToken> {
     let mut previous_line = 0;
     let mut previous_start = 0;
     let mut parameter_end = 0;
+    let mut struct_bodies = Vec::new();
 
-    for (index, (_, span)) in lexed.iter().enumerate() {
-        let Some(kind) = classify(&lexed, index, &mut parameter_end) else {
+    for (index, (token, span)) in lexed.iter().enumerate() {
+        match token {
+            Token::LeftBrace => {
+                let declaration = index > 0 && lexed[index - 1].0 == Token::DeclareType;
+                struct_bodies.push(declaration);
+            }
+            Token::RightBrace => {
+                struct_bodies.pop();
+            }
+            _ => {}
+        }
+
+        let in_struct_declaration = struct_bodies.last().copied().unwrap_or_default();
+        let Some(kind) = classify(&lexed, index, &mut parameter_end, in_struct_declaration) else {
             continue;
         };
 
@@ -73,6 +90,7 @@ fn classify(
     tokens: &[(Token<'_>, Range<usize>)],
     index: usize,
     parameter_end: &mut usize,
+    in_struct_declaration: bool,
 ) -> Option<Kind> {
     let token = &tokens[index].0;
 
@@ -84,12 +102,37 @@ fn classify(
         Token::Int(_) => Kind::Number,
         Token::String(_) => Kind::String,
         Token::Identifier(_) => {
-            if let Some((_, close)) = function_bounds(tokens, index) {
+            let previous = index.checked_sub(1).map(|index| &tokens[index].0);
+            let next = tokens.get(index + 1).map(|(token, _)| token);
+            let in_parameters = index < *parameter_end;
+
+            if matches!(previous, Some(Token::Dot)) {
+                Kind::Property
+            } else if matches!(next, Some(Token::DeclareType))
+                || matches!(previous, Some(Token::Arrow))
+                || ((in_parameters || in_struct_declaration)
+                    && matches!(previous, Some(Token::Colon)))
+                || matches!(
+                    &tokens[index + 1..],
+                    [
+                        (Token::LeftBrace, _),
+                        (Token::Identifier(_), _),
+                        (Token::Colon, _),
+                        ..
+                    ]
+                )
+            {
+                Kind::Type
+            } else if matches!(next, Some(Token::Colon)) {
+                if in_parameters {
+                    Kind::Parameter
+                } else {
+                    Kind::Property
+                }
+            } else if let Some((_, close)) = function_bounds(tokens, index) {
                 *parameter_end = close;
                 Kind::Function
-            } else if index < *parameter_end {
-                Kind::Parameter
-            } else if matches!(tokens.get(index + 1), Some((Token::LeftParen, _))) {
+            } else if matches!(next, Some(Token::LeftParen)) {
                 Kind::Function
             } else {
                 Kind::Variable
@@ -98,6 +141,7 @@ fn classify(
         Token::Bang
         | Token::AndAnd
         | Token::OrOr
+        | Token::DeclareType
         | Token::Assign
         | Token::Plus
         | Token::Minus
@@ -113,6 +157,7 @@ fn classify(
         | Token::RightBrace
         | Token::Colon
         | Token::Arrow
+        | Token::Dot
         | Token::Semicolon
         | Token::Comma
         | Token::LeftParen

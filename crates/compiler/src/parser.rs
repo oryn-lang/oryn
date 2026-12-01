@@ -5,22 +5,17 @@ use chumsky::{
     prelude::*,
 };
 use logos::Logos;
-use oryn_machine::ValueKind;
 
 use crate::{
     SyntaxError,
-    ast::{Binding, Block, Expr, FunctionDecl, Operator, Parameter, SpannedExpr, Statement},
+    ast::{
+        Binding, Block, Expr, FunctionDecl, Operator, Parameter, SpannedExpr, Statement,
+        StructDecl, TypeName,
+    },
     lexer::Token,
 };
 
 type ParseError<'src> = extra::Err<Rich<'src, Token<'src>>>;
-
-/// Source spellings of the built-in value types.
-pub const BUILTIN_TYPES: &[(&str, ValueKind)] = &[
-    ("Int", ValueKind::Int),
-    ("Bool", ValueKind::Bool),
-    ("Str", ValueKind::String),
-];
 
 pub(super) fn parse_program(source: &str) -> Result<Block, Vec<SyntaxError>> {
     let tokens = Token::lexer(source).spanned().map(|(token, span)| {
@@ -65,10 +60,16 @@ where
                 })
             });
         let assignment = name()
+            .then(just(Token::Dot).ignore_then(name()).repeated().collect())
             .then_ignore(just(Token::Assign))
             .then(expr.clone())
             .then_ignore(just(Token::Semicolon))
-            .map(|((name, span), value)| Statement::Assign { name, span, value });
+            .map(|(((name, span), fields), value)| Statement::Assign {
+                name,
+                span,
+                fields,
+                value,
+            });
         let call = name()
             .then(arguments(expr.clone()))
             .then_ignore(just(Token::Semicolon))
@@ -84,9 +85,20 @@ where
             .then(type_name())
             .map(|((name, span), kind)| Parameter { name, span, kind });
         let parameters = parameter
+            .clone()
             .separated_by(just(Token::Comma))
             .collect()
             .delimited_by(just(Token::LeftParen), just(Token::RightParen));
+        let fields = parameter
+            .separated_by(just(Token::Comma))
+            .at_least(1)
+            .allow_trailing()
+            .collect()
+            .delimited_by(just(Token::LeftBrace), just(Token::RightBrace));
+        let structure = name()
+            .then_ignore(just(Token::DeclareType))
+            .then(fields)
+            .map(|((name, span), fields)| Statement::Struct(StructDecl { name, span, fields }));
         let function = name()
             .then(parameters)
             .then_ignore(just(Token::Arrow))
@@ -119,6 +131,7 @@ where
             .then_ignore(just(Token::Semicolon));
 
         binding
+            .or(structure)
             .or(assignment)
             .or(function)
             .or(call)
@@ -141,16 +154,11 @@ where
         .map(|name: Spanned<&str>| (name.inner.to_owned(), name.span.into_range()))
 }
 
-fn type_name<'src, I>() -> impl Parser<'src, I, ValueKind, ParseError<'src>> + Clone
+fn type_name<'src, I>() -> impl Parser<'src, I, TypeName, ParseError<'src>> + Clone
 where
     I: ValueInput<'src, Token = Token<'src>, Span = SimpleSpan>,
 {
-    name().try_map(|(name, _), span| {
-        BUILTIN_TYPES
-            .iter()
-            .find_map(|&(spelling, kind)| (spelling == name).then_some(kind))
-            .ok_or_else(|| Rich::custom(span, format!("unknown type `{name}`")))
-    })
+    name().map(|(name, span)| TypeName { name, span })
 }
 
 fn arguments<'src, I>(
@@ -196,15 +204,41 @@ where
                 span,
                 arguments,
             });
+        // A named field distinguishes a literal from the block after a condition.
+        let fields = name()
+            .then_ignore(just(Token::Colon))
+            .then(expr.clone())
+            .map(|((name, span), value)| (name, span, value))
+            .separated_by(just(Token::Comma))
+            .at_least(1)
+            .allow_trailing()
+            .collect()
+            .delimited_by(just(Token::LeftBrace), just(Token::RightBrace));
+        let structure = name()
+            .then(fields)
+            .map(|((name, span), fields)| Expr::Struct { name, span, fields });
         let atom = integer
             .or(string)
             .or(boolean)
             .or(call)
+            .or(structure)
             .or(name().map(|(name, span)| Expr::Name { name, span }))
             .or(expr
                 .delimited_by(just(Token::LeftParen), just(Token::RightParen))
                 .map(|expr: SpannedExpr| expr.inner))
-            .spanned();
+            .spanned()
+            .foldl(
+                just(Token::Dot).ignore_then(name()).repeated(),
+                |base: SpannedExpr, (name, span)| Spanned {
+                    span: (base.span.start..span.end).into(),
+                    inner: Expr::Field {
+                        base: Box::new(base),
+                        name,
+                        span,
+                    },
+                },
+            )
+            .boxed();
 
         let unary = just(Token::Bang)
             .repeated()

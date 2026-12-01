@@ -27,6 +27,8 @@ pub enum Token<'src> {
     Identifier(&'src str),
     #[token("if")]
     If,
+    #[token(".")]
+    Dot,
     #[token("while")]
     While,
     #[token("else")]
@@ -41,6 +43,8 @@ pub enum Token<'src> {
     Bind,
     #[token(":~")]
     BindMut,
+    #[token("::")]
+    DeclareType,
     #[token("=")]
     Assign,
     #[token(":")]
@@ -96,6 +100,7 @@ impl Token<'static> {
         Self::Return,
         Self::Bind,
         Self::BindMut,
+        Self::DeclareType,
     ];
 }
 
@@ -111,6 +116,7 @@ impl Display for Token<'_> {
             Self::OrOr => f.write_str("||"),
             Self::Identifier(name) => f.write_str(name),
             Self::If => f.write_str("if"),
+            Self::Dot => f.write_str("."),
             Self::While => f.write_str("while"),
             Self::Else => f.write_str("else"),
             Self::LeftBrace => f.write_str("{"),
@@ -118,6 +124,7 @@ impl Display for Token<'_> {
             Self::Return => f.write_str("<-"),
             Self::Bind => f.write_str(":="),
             Self::BindMut => f.write_str(":~"),
+            Self::DeclareType => f.write_str("::"),
             Self::Assign => f.write_str("="),
             Self::Colon => f.write_str(":"),
             Self::Arrow => f.write_str("->"),

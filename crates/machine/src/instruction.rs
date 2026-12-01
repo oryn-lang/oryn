@@ -7,6 +7,17 @@ pub enum Instruction {
     BindLocal,
     LoadLocal(usize),
     StoreLocal(usize),
+    StoreLocalField {
+        local: usize,
+        /// Field slots from the local struct to the field being replaced.
+        path: Box<[usize]>,
+    },
+    MakeStruct {
+        layout: usize,
+        /// Maps declared field slots to the corresponding stack argument offsets.
+        field_order: Box<[usize]>,
+    },
+    LoadField(usize),
     AddInt,
     SubInt,
     MulInt,

@@ -1,33 +1,36 @@
-use std::{collections::HashMap, ops::Range};
+use std::{cell::RefCell, collections::HashMap, ops::Range};
 
 use chumsky::span::SimpleSpan;
 use oryn_machine::{
     Instruction, IntArithmetic, IntArithmeticOp, IntComparison, IntComparisonOp, IntOperand,
-    NativeFunctions, NativeParameter, ValueKind,
+    NativeFunctions, NativeParameter, StructLayout, Type,
 };
 
 use crate::{
-    SyntaxError,
+    StructSymbols, SyntaxError,
     ast::{Block, Expr, Operator, SpannedExpr, Statement},
+    types::StructTypes,
 };
 
 #[derive(Clone, Copy)]
 pub(super) struct Local {
     pub(super) slot: usize,
-    pub(super) kind: ValueKind,
+    pub(super) kind: Type,
     pub(super) mutable: bool,
 }
 
 pub(super) struct FunctionSignature {
     pub(super) index: usize,
-    pub(super) parameters: Vec<ValueKind>,
-    pub(super) result: ValueKind,
+    pub(super) parameters: Vec<Type>,
+    pub(super) result: Type,
 }
 
 pub(super) struct CompileContext<'a, 'host> {
     pub(super) functions: &'a HashMap<String, FunctionSignature>,
+    pub(super) structs: &'a StructTypes,
     pub(super) natives: Option<&'a NativeFunctions<'host>>,
-    pub(super) return_kind: Option<ValueKind>,
+    pub(super) return_kind: Option<Type>,
+    pub(super) symbols: Option<&'a RefCell<StructSymbols>>,
 }
 
 pub(super) fn emit_block(
@@ -59,7 +62,12 @@ pub(super) fn emit_block(
                 );
                 instructions.push(Instruction::BindLocal);
             }
-            Statement::Assign { name, span, value } => {
+            Statement::Assign {
+                name,
+                span,
+                fields,
+                value,
+            } => {
                 let local = resolve_local(&name, &span, locals)?;
                 if !local.mutable {
                     return Err(SyntaxError {
@@ -68,13 +76,35 @@ pub(super) fn emit_block(
                     });
                 }
 
-                emit_expected(value, local.kind, locals, instructions, context)?;
-                instructions.push(Instruction::StoreLocal(local.slot));
+                let mut kind = local.kind;
+                let mut path = Vec::with_capacity(fields.len());
+
+                for (field, span) in fields {
+                    let (slot, field_kind) = resolve_field(kind, &field, span, context)?;
+                    path.push(slot);
+                    kind = field_kind;
+                }
+
+                emit_expected(value, kind, locals, instructions, context)?;
+                instructions.push(if path.is_empty() {
+                    Instruction::StoreLocal(local.slot)
+                } else {
+                    Instruction::StoreLocalField {
+                        local: local.slot,
+                        path: path.into_boxed_slice(),
+                    }
+                });
             }
             Statement::Function(declaration) => {
                 return Err(SyntaxError {
                     span: declaration.span,
                     message: "function declarations must be at file scope".into(),
+                });
+            }
+            Statement::Struct(declaration) => {
+                return Err(SyntaxError {
+                    span: declaration.span,
+                    message: "struct declarations must be at file scope".into(),
                 });
             }
             Statement::Call {
@@ -117,13 +147,18 @@ pub(super) fn emit_block(
                 }
 
                 for (argument, parameter) in arguments.into_iter().zip(parameters) {
-                    match *parameter {
-                        NativeParameter::Exact(expected) => {
-                            emit_expected(argument, expected, locals, instructions, context)?;
-                        }
-                        NativeParameter::Any => {
-                            emit(argument, locals, instructions, context)?;
-                        }
+                    let span = argument.span;
+                    let actual = emit(argument, locals, instructions, context)?;
+                    if let NativeParameter::Exact(expected) = *parameter
+                        && expected != actual.kind()
+                    {
+                        return Err(SyntaxError {
+                            span: span.into_range(),
+                            message: format!(
+                                "expected {expected}, found {}",
+                                context.structs.name(actual)
+                            ),
+                        });
                     }
                 }
 
@@ -179,13 +214,13 @@ fn emit_false_jump(
     instructions: &mut Vec<Instruction>,
     context: &CompileContext<'_, '_>,
 ) -> Result<usize, SyntaxError> {
-    let jump = if let Some(comparison) = direct_comparison(&condition, locals)? {
+    let jump = if let Some(comparison) = direct_comparison(&condition, locals, context.structs)? {
         Instruction::JumpIfCompareFalse {
             comparison: Box::new(comparison),
             target: 0,
         }
     } else {
-        emit_expected(condition, ValueKind::Bool, locals, instructions, context)?;
+        emit_expected(condition, Type::Bool, locals, instructions, context)?;
         Instruction::JumpIfFalse(0)
     };
     let index = instructions.len();
@@ -207,6 +242,7 @@ fn patch_false_jump(instructions: &mut [Instruction], index: usize) {
 fn direct_comparison(
     condition: &SpannedExpr,
     locals: &HashMap<String, Local>,
+    structs: &StructTypes,
 ) -> Result<Option<IntComparison>, SyntaxError> {
     let Expr::Chain { first, rest } = &condition.inner else {
         return Ok(None);
@@ -225,7 +261,7 @@ fn direct_comparison(
     };
 
     Ok(
-        direct_int_operands(first, second, locals)?.map(|(left, right)| IntComparison {
+        direct_int_operands(first, second, locals, structs)?.map(|(left, right)| IntComparison {
             op,
             left,
             right,
@@ -237,6 +273,7 @@ fn direct_arithmetic(
     first: &SpannedExpr,
     rest: &[(Operator, SpannedExpr)],
     locals: &HashMap<String, Local>,
+    structs: &StructTypes,
 ) -> Result<Option<IntArithmetic>, SyntaxError> {
     let [(operator, second)] = rest else {
         return Ok(None);
@@ -250,7 +287,7 @@ fn direct_arithmetic(
     };
 
     Ok(
-        direct_int_operands(first, second, locals)?.map(|(left, right)| IntArithmetic {
+        direct_int_operands(first, second, locals, structs)?.map(|(left, right)| IntArithmetic {
             op,
             left,
             right,
@@ -262,22 +299,24 @@ fn direct_int_operands(
     first: &SpannedExpr,
     second: &SpannedExpr,
     locals: &HashMap<String, Local>,
+    structs: &StructTypes,
 ) -> Result<Option<(IntOperand, IntOperand)>, SyntaxError> {
-    let Some(left) = direct_int_operand(first, locals)? else {
+    let Some(left) = direct_int_operand(first, locals, structs)? else {
         return Ok(None);
     };
-    Ok(direct_int_operand(second, locals)?.map(|right| (left, right)))
+    Ok(direct_int_operand(second, locals, structs)?.map(|right| (left, right)))
 }
 
 fn direct_int_operand(
     expr: &SpannedExpr,
     locals: &HashMap<String, Local>,
+    structs: &StructTypes,
 ) -> Result<Option<IntOperand>, SyntaxError> {
     let operand = match &expr.inner {
         Expr::Int(value) => IntOperand::Constant(*value),
         Expr::Name { name, span } => {
             let local = resolve_local(name, span, locals)?;
-            expect_type(ValueKind::Int, local.kind, expr.span)?;
+            expect_type(Type::Int, local.kind, expr.span, structs)?;
             IntOperand::Local(local.slot)
         }
         _ => return Ok(None),
@@ -302,33 +341,86 @@ fn emit(
     locals: &HashMap<String, Local>,
     instructions: &mut Vec<Instruction>,
     context: &CompileContext<'_, '_>,
-) -> Result<ValueKind, SyntaxError> {
+) -> Result<Type, SyntaxError> {
     let kind = match expr.inner {
         Expr::Int(value) => {
             instructions.push(Instruction::PushInt(value));
-            ValueKind::Int
+            Type::Int
         }
         Expr::String(value) => {
             instructions.push(Instruction::PushString(value));
-            ValueKind::String
+            Type::String
         }
         Expr::Bool(value) => {
             instructions.push(Instruction::PushBool(value));
-            ValueKind::Bool
+            Type::Bool
         }
         Expr::Not { count, operand } => {
-            emit_expected(*operand, ValueKind::Bool, locals, instructions, context)?;
+            emit_expected(*operand, Type::Bool, locals, instructions, context)?;
 
             for _ in 0..count {
                 instructions.push(Instruction::NotBool);
             }
-            ValueKind::Bool
+            Type::Bool
         }
         Expr::Name { name, span } => {
             let local = resolve_local(&name, &span, locals)?;
 
             instructions.push(Instruction::LoadLocal(local.slot));
             local.kind
+        }
+        Expr::Struct { name, span, fields } => {
+            let index = context.structs.index(&name).ok_or_else(|| SyntaxError {
+                span: span.clone(),
+                message: format!("unknown struct `{name}`"),
+            })?;
+            let layout = &context.structs.layouts[index];
+            if let Some(symbols) = context.symbols {
+                symbols.borrow_mut().record(span.clone(), index, None);
+            }
+            let mut field_order = vec![usize::MAX; layout.fields.len()];
+
+            for (offset, (field, span, value)) in fields.into_iter().enumerate() {
+                let slot = field_slot(layout, &field, &span)?;
+                if field_order[slot] != usize::MAX {
+                    return Err(SyntaxError {
+                        span,
+                        message: format!("duplicate field `{field}`"),
+                    });
+                }
+                if let Some(symbols) = context.symbols {
+                    symbols.borrow_mut().record(span, index, Some(slot));
+                }
+                field_order[slot] = offset;
+                emit_expected(
+                    value,
+                    layout.fields[slot].kind,
+                    locals,
+                    instructions,
+                    context,
+                )?;
+            }
+
+            if let Some(slot) = field_order.iter().position(|offset| *offset == usize::MAX) {
+                let field = &layout.fields[slot].name;
+                return Err(SyntaxError {
+                    span,
+                    message: format!("missing field `{field}` in `{name}`"),
+                });
+            }
+
+            instructions.push(Instruction::MakeStruct {
+                layout: index,
+                field_order: field_order.into_boxed_slice(),
+            });
+            Type::Struct(index)
+        }
+        Expr::Field { base, name, span } => {
+            let actual = emit(*base, locals, instructions, context)?;
+            let (slot, kind) = resolve_field(actual, &name, span, context)?;
+
+            instructions.push(Instruction::LoadField(slot));
+            kind
         }
         Expr::Call {
             name,
@@ -359,9 +451,9 @@ fn emit(
             signature.result
         }
         Expr::Chain { first, rest } => {
-            if let Some(arithmetic) = direct_arithmetic(&first, &rest, locals)? {
+            if let Some(arithmetic) = direct_arithmetic(&first, &rest, locals, context.structs)? {
                 instructions.push(Instruction::IntArithmetic(Box::new(arithmetic)));
-                return Ok(ValueKind::Int);
+                return Ok(Type::Int);
             }
 
             let mut left_span = first.span;
@@ -370,37 +462,37 @@ fn emit(
             for (operator, operand) in rest {
                 let operand_end = operand.span.end;
                 let (instruction, result) = match operator {
-                    Operator::Add => (Instruction::AddInt, ValueKind::Int),
-                    Operator::Sub => (Instruction::SubInt, ValueKind::Int),
-                    Operator::Mul => (Instruction::MulInt, ValueKind::Int),
-                    Operator::Div => (Instruction::DivInt, ValueKind::Int),
-                    Operator::Gt => (Instruction::IntGt, ValueKind::Bool),
-                    Operator::Ge => (Instruction::IntGe, ValueKind::Bool),
-                    Operator::Lt => (Instruction::IntLt, ValueKind::Bool),
-                    Operator::Le => (Instruction::IntLe, ValueKind::Bool),
-                    Operator::Eq => (Instruction::IntEq, ValueKind::Bool),
-                    Operator::Ne => (Instruction::IntNe, ValueKind::Bool),
+                    Operator::Add => (Instruction::AddInt, Type::Int),
+                    Operator::Sub => (Instruction::SubInt, Type::Int),
+                    Operator::Mul => (Instruction::MulInt, Type::Int),
+                    Operator::Div => (Instruction::DivInt, Type::Int),
+                    Operator::Gt => (Instruction::IntGt, Type::Bool),
+                    Operator::Ge => (Instruction::IntGe, Type::Bool),
+                    Operator::Lt => (Instruction::IntLt, Type::Bool),
+                    Operator::Le => (Instruction::IntLe, Type::Bool),
+                    Operator::Eq => (Instruction::IntEq, Type::Bool),
+                    Operator::Ne => (Instruction::IntNe, Type::Bool),
                     Operator::And | Operator::Or => {
-                        expect_type(ValueKind::Bool, kind, left_span)?;
+                        expect_type(Type::Bool, kind, left_span, context.structs)?;
                         let when = matches!(operator, Operator::Or);
                         let jump = instructions.len();
                         instructions.push(Instruction::ShortCircuit { when, target: 0 });
 
-                        emit_expected(operand, ValueKind::Bool, locals, instructions, context)?;
+                        emit_expected(operand, Type::Bool, locals, instructions, context)?;
                         instructions.push(Instruction::CheckBool);
                         instructions[jump] = Instruction::ShortCircuit {
                             when,
                             target: instructions.len(),
                         };
 
-                        kind = ValueKind::Bool;
+                        kind = Type::Bool;
                         left_span.end = operand_end;
                         continue;
                     }
                 };
 
-                expect_type(ValueKind::Int, kind, left_span)?;
-                emit_expected(operand, ValueKind::Int, locals, instructions, context)?;
+                expect_type(Type::Int, kind, left_span, context.structs)?;
+                emit_expected(operand, Type::Int, locals, instructions, context)?;
                 instructions.push(instruction);
                 kind = result;
                 left_span.end = operand_end;
@@ -410,6 +502,45 @@ fn emit(
     };
 
     Ok(kind)
+}
+
+fn resolve_field(
+    kind: Type,
+    name: &str,
+    span: Range<usize>,
+    context: &CompileContext<'_, '_>,
+) -> Result<(usize, Type), SyntaxError> {
+    let Type::Struct(index) = kind else {
+        return Err(SyntaxError {
+            span,
+            message: format!(
+                "cannot access field `{name}` of {}",
+                context.structs.name(kind)
+            ),
+        });
+    };
+    let layout = &context.structs.layouts[index];
+    let slot = field_slot(layout, name, &span)?;
+    if let Some(symbols) = context.symbols {
+        symbols.borrow_mut().record(span, index, Some(slot));
+    }
+
+    Ok((slot, layout.fields[slot].kind))
+}
+
+fn field_slot(
+    layout: &StructLayout,
+    name: &str,
+    span: &Range<usize>,
+) -> Result<usize, SyntaxError> {
+    layout
+        .fields
+        .iter()
+        .position(|field| field.name == name)
+        .ok_or_else(|| SyntaxError {
+            span: span.clone(),
+            message: format!("unknown field `{name}` on `{}`", layout.name),
+        })
 }
 
 fn emit_user_call(
@@ -442,25 +573,30 @@ fn emit_user_call(
 
 fn emit_expected(
     expr: SpannedExpr,
-    expected: ValueKind,
+    expected: Type,
     locals: &HashMap<String, Local>,
     instructions: &mut Vec<Instruction>,
     context: &CompileContext<'_, '_>,
 ) -> Result<(), SyntaxError> {
     let span = expr.span;
     let actual = emit(expr, locals, instructions, context)?;
-    expect_type(expected, actual, span)
+    expect_type(expected, actual, span, context.structs)
 }
 
 fn expect_type(
-    expected: ValueKind,
-    actual: ValueKind,
+    expected: Type,
+    actual: Type,
     span: SimpleSpan,
+    structs: &StructTypes,
 ) -> Result<(), SyntaxError> {
     if actual != expected {
         return Err(SyntaxError {
             span: span.into_range(),
-            message: format!("expected {expected}, found {actual}"),
+            message: format!(
+                "expected {}, found {}",
+                structs.name(expected),
+                structs.name(actual)
+            ),
         });
     }
 

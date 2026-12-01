@@ -1,6 +1,6 @@
 use gc_arena::Collect;
 
-use crate::{Function, MachineError, Program, Value, ValueKind, value::RuntimeValue};
+use crate::{Function, MachineError, Program, StructLayout, Type, Value, value::RuntimeValue};
 
 #[derive(Collect)]
 #[collect(no_drop)]
@@ -51,7 +51,7 @@ impl ExecutionState<'_> {
 
         let start = argument_start(self.stack.len(), stack_base, argc)?;
         for (argument, expected) in self.stack[start..].iter().zip(&callee.parameters) {
-            check_type(*expected, argument.kind())?;
+            check_type(*expected, argument.value_type())?;
         }
 
         let locals_base = self.locals.len();
@@ -72,11 +72,12 @@ impl ExecutionState<'_> {
         &mut self,
         stack_base: usize,
         function: Option<&Function>,
+        layouts: &[StructLayout],
     ) -> Result<Option<Value>, MachineError> {
         let value = pop_value(&mut self.stack, stack_base)?;
 
         if let Some(function) = function {
-            check_type(function.result, value.kind())?;
+            check_type(function.result, value.value_type())?;
             let frame = self.frames.pop().expect("execution has an active frame");
 
             self.locals.truncate(frame.locals_base);
@@ -85,14 +86,22 @@ impl ExecutionState<'_> {
 
             Ok(None)
         } else {
-            Ok(Some(value.into_owned()))
+            Ok(Some(value.into_owned(layouts)))
         }
     }
 }
 
-pub(super) fn check_type(expected: ValueKind, actual: ValueKind) -> Result<(), MachineError> {
+pub(super) fn check_type(expected: Type, actual: Type) -> Result<(), MachineError> {
     if expected != actual {
-        return Err(MachineError::TypeMismatch { expected, actual });
+        return Err(match (expected, actual) {
+            (Type::Struct(expected), Type::Struct(actual)) => {
+                MachineError::StructTypeMismatch { expected, actual }
+            }
+            _ => MachineError::TypeMismatch {
+                expected: expected.kind(),
+                actual: actual.kind(),
+            },
+        });
     }
 
     Ok(())

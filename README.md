@@ -14,37 +14,26 @@ and a modern (?) design. It’s still *very early*, but you can check
 - **Type-safe optionality and errors** — algebraic data types, exhaustive pattern matching, and ergonomic `Option` and `Result` types. No nulls or exceptions for recoverable errors.
 - **Colorless concurrency** — lightweight tasks, channels, and structured concurrency without `async` or `await`.
 
-### An example (that doesn't work yet)
+### An example
 
-```rust
-trait Living(health: Int) {
-    alive(.) -> Bool {
-        <- .health > 0;
-    }
-
-    damage(~., amount: Int) {
-        .health -= amount;
-    }
-}
-
-struct Player: Living {
+```text
+Player :: {
     name: Str,
     health: Int,
-    title: Str?,
 }
 
-player :~ Player {
-    name: "Alice",
-    health: 100,
-    title: Option.None,
-};
+damage(player: Player, amount: Int) -> Player {
+    injured :~ player;
+    injured.health = injured.health - amount;
 
-player.damage(20);
-
-match player.title {
-    Option.Some(title) -> print(title),
-    Option.None -> print(player.name),
+    <- injured;
 }
+
+player := Player { name: "Alice", health: 100 };
+injured := damage(player, 20);
+
+print(player.health);  // 100
+print(injured.health); // 80
 ```
 
 ## → Development

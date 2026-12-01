@@ -1,7 +1,6 @@
 use std::ops::Range;
 
 use chumsky::span::Spanned;
-use oryn_machine::ValueKind;
 
 /// An expression parsed from Oryn source.
 #[derive(Debug)]
@@ -21,6 +20,16 @@ pub enum Expr {
         name: String,
         span: Range<usize>,
         arguments: Vec<Spanned<Expr>>,
+    },
+    Struct {
+        name: String,
+        span: Range<usize>,
+        fields: Vec<(String, Range<usize>, Spanned<Expr>)>,
+    },
+    Field {
+        base: Box<Spanned<Expr>>,
+        name: String,
+        span: Range<usize>,
     },
     Chain {
         first: Box<Spanned<Expr>>,
@@ -72,14 +81,25 @@ pub(super) struct Binding {
 pub(super) struct Parameter {
     pub(super) name: String,
     pub(super) span: Range<usize>,
-    pub(super) kind: ValueKind,
+    pub(super) kind: TypeName,
+}
+
+pub(super) struct TypeName {
+    pub(super) name: String,
+    pub(super) span: Range<usize>,
+}
+
+pub(super) struct StructDecl {
+    pub(super) name: String,
+    pub(super) span: Range<usize>,
+    pub(super) fields: Vec<Parameter>,
 }
 
 pub(super) struct FunctionDecl {
     pub(super) name: String,
     pub(super) span: Range<usize>,
     pub(super) parameters: Vec<Parameter>,
-    pub(super) result: ValueKind,
+    pub(super) result: TypeName,
     pub(super) body: Block,
 }
 
@@ -88,9 +108,11 @@ pub(super) enum Statement {
     Assign {
         name: String,
         span: Range<usize>,
+        fields: Vec<(String, Range<usize>)>,
         value: SpannedExpr,
     },
     Function(FunctionDecl),
+    Struct(StructDecl),
     Call {
         name: String,
         span: Range<usize>,

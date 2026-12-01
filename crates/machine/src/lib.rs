@@ -11,5 +11,5 @@ pub use instruction::{
 };
 pub use machine::Machine;
 pub use native::{NativeFunctions, NativeParameter};
-pub use program::{Function, Program};
+pub use program::{Function, Program, StructField, StructLayout, Type};
 pub use value::{Value, ValueKind};

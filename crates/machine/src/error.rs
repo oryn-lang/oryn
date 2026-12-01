@@ -14,6 +14,14 @@ pub enum MachineError {
     StackUnderflow,
     #[error("invalid local slot {0}")]
     InvalidLocalSlot(usize),
+    #[error("invalid struct layout {0}")]
+    InvalidStructLayout(usize),
+    #[error("invalid field slot {0}")]
+    InvalidFieldSlot(usize),
+    #[error("invalid field order for struct layout {0}")]
+    InvalidStructFields(usize),
+    #[error("expected struct layout {expected}, found layout {actual}")]
+    StructTypeMismatch { expected: usize, actual: usize },
     #[error("cannot drop {0} locals")]
     InvalidLocalDrop(usize),
     #[error("invalid jump target {0}")]

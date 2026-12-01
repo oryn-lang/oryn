@@ -12,6 +12,7 @@ use crate::{
     Program, Value, ValueKind, value::RuntimeValue,
 };
 
+use crate::value::RuntimeStruct;
 use frame::{ExecutionState, argument_start, check_type, pop_value};
 
 const INSTRUCTIONS_PER_BATCH: usize = 64;
@@ -97,9 +98,54 @@ impl Machine {
                 Instruction::StoreLocal(slot) => {
                     let index = local_index(locals.len(), locals_base, *slot)?;
                     let value = pop_value(stack, stack_base)?;
-                    check_type(locals[index].kind(), value.kind())?;
+                    check_type(locals[index].value_type(), value.value_type())?;
 
                     locals[index] = value;
+                }
+                Instruction::StoreLocalField { local, path } => {
+                    let index = local_index(locals.len(), locals_base, *local)?;
+                    let replacement = pop_value(stack, stack_base)?;
+
+                    locals[index] = replace_field(gc, locals[index], path, replacement)?;
+                }
+                Instruction::MakeStruct {
+                    layout,
+                    field_order,
+                } => {
+                    let definition = self
+                        .program
+                        .structs
+                        .get(*layout)
+                        .ok_or(MachineError::InvalidStructLayout(*layout))?;
+                    if field_order.len() != definition.fields.len() {
+                        return Err(MachineError::InvalidStructFields(*layout));
+                    }
+                    let start = argument_start(stack.len(), stack_base, field_order.len())?;
+                    let arguments = &stack[start..];
+                    let mut fields = Vec::with_capacity(field_order.len());
+
+                    for (field, offset) in definition.fields.iter().zip(field_order.iter()) {
+                        let value = *arguments
+                            .get(*offset)
+                            .ok_or(MachineError::InvalidStructFields(*layout))?;
+                        check_type(field.kind, value.value_type())?;
+                        fields.push(value);
+                    }
+
+                    stack.truncate(start);
+                    stack.push(RuntimeValue::Struct(Gc::new(
+                        gc,
+                        RuntimeStruct {
+                            layout: *layout,
+                            fields,
+                        },
+                    )));
+                }
+                Instruction::LoadField(slot) => {
+                    let value = pop_value(stack, stack_base)?;
+                    let (_, field) = struct_field(value, *slot)?;
+
+                    stack.push(field);
                 }
                 Instruction::AddInt => {
                     let (left, right) = pop_int_operands(stack, stack_base)?;
@@ -238,7 +284,7 @@ impl Machine {
                     let args: Vec<_> = stack[start..]
                         .iter()
                         .copied()
-                        .map(RuntimeValue::into_owned)
+                        .map(|value| value.into_owned(&self.program.structs))
                         .collect();
                     natives.call(name, &args, output)?;
 
@@ -251,7 +297,9 @@ impl Machine {
                     pop_value(stack, stack_base)?;
                 }
                 Instruction::Return => {
-                    if let Some(value) = state.return_from(stack_base, function)? {
+                    if let Some(value) =
+                        state.return_from(stack_base, function, &self.program.structs)?
+                    {
                         return Ok(ControlFlow::Break(Some(value)));
                     }
                 }
@@ -279,6 +327,55 @@ fn checked_arithmetic(op: IntArithmeticOp, left: i64, right: i64) -> Result<i64,
     };
 
     result.ok_or(MachineError::IntegerOverflow)
+}
+
+fn struct_field<'gc>(
+    value: RuntimeValue<'gc>,
+    slot: usize,
+) -> Result<(Gc<'gc, RuntimeStruct<'gc>>, RuntimeValue<'gc>), MachineError> {
+    let RuntimeValue::Struct(record) = value else {
+        return Err(MachineError::TypeMismatch {
+            expected: ValueKind::Struct,
+            actual: value.kind(),
+        });
+    };
+    let field = record
+        .fields
+        .get(slot)
+        .ok_or(MachineError::InvalidFieldSlot(slot))?;
+
+    Ok((record, *field))
+}
+
+fn replace_field<'gc>(
+    gc: &Mutation<'gc>,
+    mut value: RuntimeValue<'gc>,
+    path: &[usize],
+    mut replacement: RuntimeValue<'gc>,
+) -> Result<RuntimeValue<'gc>, MachineError> {
+    let mut parents = Vec::with_capacity(path.len());
+
+    for &slot in path {
+        let (record, field) = struct_field(value, slot)?;
+        parents.push((record, slot));
+        value = field;
+    }
+    check_type(value.value_type(), replacement.value_type())?;
+
+    // Rebuild the path from the leaf back to the local. Other values may share these records.
+    for (record, slot) in parents.into_iter().rev() {
+        let mut fields = record.fields.clone();
+        fields[slot] = replacement;
+        replacement = RuntimeValue::Struct(Gc::new(
+            gc,
+            RuntimeStruct {
+                layout: record.layout,
+                fields,
+            },
+        ));
+    }
+
+    Ok(replacement)
 }
 
 fn load_local<'gc>(
@@ -350,8 +447,61 @@ mod tests {
     use crate::Function;
 
     #[test]
+    fn collection_traces_strings_through_struct_fields() {
+        use crate::{StructField, StructLayout, Type};
+
+        let mut entry = vec![
+            Instruction::PushString("rooted by a field".into()),
+            Instruction::MakeStruct {
+                layout: 0,
+                field_order: Box::new([0]),
+            },
+            Instruction::BindLocal,
+        ];
+        entry.extend((4..=INSTRUCTIONS_PER_BATCH).map(Instruction::Jump));
+        entry.extend([Instruction::LoadLocal(0), Instruction::Return]);
+        let machine = Machine::new(Program {
+            entry,
+            functions: vec![],
+            structs: vec![StructLayout {
+                name: "Message".into(),
+                fields: vec![StructField {
+                    name: "text".into(),
+                    kind: Type::String,
+                }],
+            }],
+        });
+        let mut arena = RuntimeArena::new(|_| ExecutionState::new());
+        let mut natives = NativeFunctions::new();
+        let mut output = io::sink();
+
+        arena.mutate_root(|gc, state| {
+            let batch = machine
+                .execute_batch(gc, state, &mut natives, &mut output)
+                .unwrap();
+            assert!(matches!(batch, ControlFlow::Continue(())));
+            assert!(state.stack.is_empty());
+        });
+        arena.finish_cycle();
+        let result = arena.mutate_root(|gc, state| {
+            machine
+                .execute_batch(gc, state, &mut natives, &mut output)
+                .unwrap()
+        });
+        drop(arena);
+
+        let ControlFlow::Break(Some(Value::Struct { name, fields })) = result else {
+            panic!("expected an owned struct");
+        };
+        assert_eq!(name, "Message");
+        assert!(matches!(fields.as_slice(), [(field, Value::String(text))]
+            if field == "text" && text == "rooted by a field"));
+    }
+
+    #[test]
     fn callee_cannot_consume_the_callers_stack_values() {
         let machine = Machine::new(Program {
+            structs: vec![],
             entry: vec![
                 Instruction::PushInt(42),
                 Instruction::Call {
@@ -363,7 +513,7 @@ mod tests {
             functions: vec![Function {
                 name: "invalid".into(),
                 parameters: vec![],
-                result: ValueKind::Int,
+                result: crate::Type::Int,
                 instructions: vec![Instruction::Return],
             }],
         });
@@ -377,6 +527,7 @@ mod tests {
     #[test]
     fn callee_cannot_drop_the_callers_locals() {
         let machine = Machine::new(Program {
+            structs: vec![],
             entry: vec![
                 Instruction::PushInt(42),
                 Instruction::BindLocal,
@@ -389,7 +540,7 @@ mod tests {
             functions: vec![Function {
                 name: "invalid".into(),
                 parameters: vec![],
-                result: ValueKind::Int,
+                result: crate::Type::Int,
                 instructions: vec![Instruction::DropLocals(1)],
             }],
         });
@@ -410,6 +561,7 @@ mod tests {
         callee.extend([Instruction::PushInt(0), Instruction::Return]);
 
         let machine = Machine::new(Program {
+            structs: vec![],
             entry: vec![
                 Instruction::PushString(message.into()),
                 Instruction::BindLocal,
@@ -424,7 +576,7 @@ mod tests {
             functions: vec![Function {
                 name: "callee".into(),
                 parameters: vec![],
-                result: ValueKind::Int,
+                result: crate::Type::Int,
                 instructions: callee,
             }],
         });

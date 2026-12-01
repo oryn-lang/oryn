@@ -22,6 +22,14 @@ pub(crate) fn execute(file: &Path) -> ExitCode {
             }
         }
 
+        for (index, layout) in program.structs.iter().enumerate() {
+            writeln!(stdout, "\nstruct {index} ({}):", layout.name)?;
+
+            for (slot, field) in layout.fields.iter().enumerate() {
+                writeln!(stdout, "  {slot}: {}", field.name)?;
+            }
+        }
+
         Ok(())
     })
 }

@@ -11,7 +11,6 @@ use super::source::{Document, function_bounds};
 
 type LexedToken<'src> = (Token<'src>, Range<usize>);
 
-#[derive(Clone)]
 struct Symbol {
     name: String,
     span: Range<usize>,
@@ -172,9 +171,7 @@ fn type_name(token: &Token<'_>) -> Option<String> {
         return None;
     };
 
-    BUILTIN_TYPES
-        .iter()
-        .find_map(|&(spelling, _)| (spelling == *name).then(|| spelling.to_owned()))
+    Some((*name).to_owned())
 }
 
 fn builtin_type_name(kind: ValueKind) -> Option<&'static str> {
@@ -224,14 +221,29 @@ fn visible_binding<'a>(
     })
 }
 
-fn resolve(document: &Document, cursor: Position) -> Option<(Symbol, Range<usize>)> {
+fn resolve(document: &Document, cursor: Position) -> Option<(Range<usize>, Range<usize>, String)> {
     let offset = document.cursor_offset(cursor);
     let tokens: Vec<_> = lex(&document.text).collect();
     let index = identifier_at(&tokens, offset)?;
+    let usage = tokens[index].1.clone();
+    if let Some((declaration, detail)) = document.struct_symbols().symbol_at(&usage) {
+        return Some((
+            declaration.clone(),
+            usage,
+            format!("```oryn\n{detail}\n```"),
+        ));
+    }
+
     let symbols = symbols(&tokens, document.text.len() + 1);
     let symbol = declaration_at(&tokens, &symbols, index)?;
+    let detail = match symbol.kind {
+        SymbolKind::Function => format!("```oryn\n{}\n```", symbol.detail),
+        SymbolKind::Parameter | SymbolKind::Binding => {
+            format!("`{}: {}`", symbol.name, symbol.detail)
+        }
+    };
 
-    Some((symbol.clone(), tokens[index].1.clone()))
+    Some((symbol.span.clone(), usage, detail))
 }
 
 fn identifier_at(tokens: &[LexedToken<'_>], offset: usize) -> Option<usize> {
@@ -253,6 +265,16 @@ fn declaration_at<'a>(
         .iter()
         .find(|symbol| symbol.span == *span)
         .or_else(|| {
+            if matches!(
+                index.checked_sub(1).and_then(|index| tokens.get(index)),
+                Some((Token::Dot | Token::Colon | Token::Arrow, _))
+            ) || matches!(
+                tokens.get(index + 1),
+                Some((Token::Colon | Token::DeclareType, _))
+            ) {
+                return None;
+            }
+
             if matches!(tokens.get(index + 1), Some((Token::LeftParen, _))) {
                 symbols.iter().find(|symbol| {
                     matches!(symbol.kind, SymbolKind::Function) && symbol.name == *name
@@ -269,26 +291,21 @@ fn declaration_at<'a>(
 }
 
 pub(super) fn hover(document: &Document, cursor: Position) -> Option<Hover> {
-    let (symbol, usage) = resolve(document, cursor)?;
+    let (_, usage, detail) = resolve(document, cursor)?;
 
     Some(Hover {
         contents: HoverContents::Markup(MarkupContent {
             kind: MarkupKind::Markdown,
-            value: match symbol.kind {
-                SymbolKind::Function => format!("```oryn\n{}\n```", symbol.detail),
-                SymbolKind::Parameter | SymbolKind::Binding => {
-                    format!("`{}: {}`", symbol.name, symbol.detail)
-                }
-            },
+            value: detail,
         }),
         range: Some(document.range(&usage)),
     })
 }
 
 pub(super) fn definition(document: &Document, uri: &Url, cursor: Position) -> Option<Location> {
-    let (symbol, _) = resolve(document, cursor)?;
+    let (declaration, _, _) = resolve(document, cursor)?;
 
-    Some(Location::new(uri.clone(), document.range(&symbol.span)))
+    Some(Location::new(uri.clone(), document.range(&declaration)))
 }
 
 pub(super) fn references(
@@ -299,6 +316,23 @@ pub(super) fn references(
 ) -> Option<Vec<Location>> {
     let tokens: Vec<_> = lex(&document.text).collect();
     let index = identifier_at(&tokens, document.cursor_offset(cursor))?;
+    if let Some((declaration, _)) = document.struct_symbols().symbol_at(&tokens[index].1) {
+        let mut spans: Vec<_> = document.struct_symbols().references(declaration).collect();
+
+        if include_declaration {
+            spans.push(declaration);
+        }
+
+        spans.sort_unstable_by_key(|span| span.start);
+
+        return Some(
+            spans
+                .into_iter()
+                .map(|span| Location::new(uri.clone(), document.range(span)))
+                .collect(),
+        );
+    }
+
     let symbols = symbols(&tokens, document.text.len() + 1);
     let declaration = declaration_at(&tokens, &symbols, index)?;
 
@@ -310,8 +344,12 @@ pub(super) fn references(
                 && (include_declaration || *span != declaration.span)
         })
         .filter(|(index, _)| {
-            declaration_at(&tokens, &symbols, *index)
-                .is_some_and(|symbol| symbol.span == declaration.span)
+            document
+                .struct_symbols()
+                .symbol_at(&tokens[*index].1)
+                .is_none()
+                && declaration_at(&tokens, &symbols, *index)
+                    .is_some_and(|symbol| symbol.span == declaration.span)
         })
         .map(|(_, (_, span))| Location::new(uri.clone(), document.range(span)))
         .collect();
