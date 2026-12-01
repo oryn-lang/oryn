@@ -1,5 +1,5 @@
 {pkgs, ...}: {
-  packages = [pkgs.mdbook];
+  packages = [pkgs.just pkgs.mdbook];
 
   languages = {
     rust = {
