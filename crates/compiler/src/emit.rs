@@ -15,6 +15,7 @@ use crate::{
 pub(super) struct Local {
     pub(super) slot: usize,
     pub(super) kind: ValueKind,
+    pub(super) mutable: bool,
 }
 
 pub(super) struct FunctionSignature {
@@ -48,8 +49,27 @@ pub(super) fn emit_block(
                 // A binding enters scope after its initializer has been compiled.
                 let kind = emit(binding.initializer, locals, instructions, context)?;
                 let slot = locals.len();
-                locals.insert(binding.name, Local { slot, kind });
+                locals.insert(
+                    binding.name,
+                    Local {
+                        slot,
+                        kind,
+                        mutable: binding.mutable,
+                    },
+                );
                 instructions.push(Instruction::BindLocal);
+            }
+            Statement::Assign { name, span, value } => {
+                let local = resolve_local(&name, &span, locals)?;
+                if !local.mutable {
+                    return Err(SyntaxError {
+                        span,
+                        message: format!("cannot assign to immutable binding `{name}`"),
+                    });
+                }
+
+                emit_expected(value, local.kind, locals, instructions, context)?;
+                instructions.push(Instruction::StoreLocal(local.slot));
             }
             Statement::Function(declaration) => {
                 return Err(SyntaxError {

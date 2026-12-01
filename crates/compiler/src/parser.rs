@@ -43,16 +43,25 @@ where
     recursive(|block| {
         let expr = expression();
         let binding = name()
-            .then_ignore(just(Token::Bind))
+            .then(choice((
+                just(Token::Bind).to(false),
+                just(Token::BindMut).to(true),
+            )))
             .then(expr.clone())
             .then_ignore(just(Token::Semicolon))
-            .map(|((name, span), initializer)| {
+            .map(|(((name, span), mutable), initializer)| {
                 Statement::Bind(Binding {
                     name,
                     span,
                     initializer,
+                    mutable,
                 })
             });
+        let assignment = name()
+            .then_ignore(just(Token::Assign))
+            .then(expr.clone())
+            .then_ignore(just(Token::Semicolon))
+            .map(|((name, span), value)| Statement::Assign { name, span, value });
         let call = name()
             .then(arguments(expr.clone()))
             .then_ignore(just(Token::Semicolon))
@@ -99,6 +108,7 @@ where
             .then_ignore(just(Token::Semicolon));
 
         binding
+            .or(assignment)
             .or(function)
             .or(call)
             .or(conditional)

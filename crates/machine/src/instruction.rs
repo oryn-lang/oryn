@@ -6,6 +6,7 @@ pub enum Instruction {
     PushBool(bool),
     BindLocal,
     LoadLocal(usize),
+    StoreLocal(usize),
     AddInt,
     SubInt,
     MulInt,

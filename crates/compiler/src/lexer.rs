@@ -34,6 +34,10 @@ pub(crate) enum Token<'src> {
     Return,
     #[token(":=")]
     Bind,
+    #[token(":~")]
+    BindMut,
+    #[token("=")]
+    Assign,
     #[token(":")]
     Colon,
     #[token("->")]
@@ -86,6 +90,8 @@ impl Display for Token<'_> {
             Self::RightBrace => f.write_str("}"),
             Self::Return => f.write_str("<-"),
             Self::Bind => f.write_str(":="),
+            Self::BindMut => f.write_str(":~"),
+            Self::Assign => f.write_str("="),
             Self::Colon => f.write_str(":"),
             Self::Arrow => f.write_str("->"),
             Self::Semicolon => f.write_str(";"),

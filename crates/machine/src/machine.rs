@@ -12,7 +12,7 @@ use crate::{
 
 mod frame;
 
-use frame::{ExecutionState, argument_start, pop_value};
+use frame::{ExecutionState, argument_start, check_type, pop_value};
 
 const INSTRUCTIONS_PER_BATCH: usize = 64;
 
@@ -93,6 +93,13 @@ impl Machine {
                 }
                 Instruction::LoadLocal(slot) => {
                     stack.push(load_local(locals, locals_base, *slot)?);
+                }
+                Instruction::StoreLocal(slot) => {
+                    let index = local_index(locals.len(), locals_base, *slot)?;
+                    let value = pop_value(stack, stack_base)?;
+                    check_type(locals[index].kind(), value.kind())?;
+
+                    locals[index] = value;
                 }
                 Instruction::AddInt => {
                     let (left, right) = pop_int_operands(stack, stack_base)?;
@@ -279,10 +286,13 @@ fn load_local<'gc>(
     locals_base: usize,
     slot: usize,
 ) -> Result<RuntimeValue<'gc>, MachineError> {
+    Ok(locals[local_index(locals.len(), locals_base, slot)?])
+}
+
+fn local_index(len: usize, locals_base: usize, slot: usize) -> Result<usize, MachineError> {
     locals_base
         .checked_add(slot)
-        .and_then(|index| locals.get(index))
-        .copied()
+        .filter(|index| *index < len)
         .ok_or(MachineError::InvalidLocalSlot(slot))
 }
 

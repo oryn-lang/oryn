@@ -78,9 +78,11 @@ impl ExecutionState<'_> {
         if let Some(function) = function {
             check_type(function.result, value.kind())?;
             let frame = self.frames.pop().expect("execution has an active frame");
+
             self.locals.truncate(frame.locals_base);
             self.stack.truncate(stack_base);
             self.stack.push(value);
+
             Ok(None)
         } else {
             Ok(Some(value.into_owned()))
@@ -88,7 +90,7 @@ impl ExecutionState<'_> {
     }
 }
 
-fn check_type(expected: ValueKind, actual: ValueKind) -> Result<(), MachineError> {
+pub(super) fn check_type(expected: ValueKind, actual: ValueKind) -> Result<(), MachineError> {
     if expected != actual {
         return Err(MachineError::TypeMismatch { expected, actual });
     }

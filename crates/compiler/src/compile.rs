@@ -87,6 +87,7 @@ fn emit_program(
                     Local {
                         slot,
                         kind: parameter.kind,
+                        mutable: false,
                     },
                 )
                 .is_some()
@@ -254,8 +255,40 @@ mod tests {
     }
 
     #[test]
+    fn rejects_assignments_to_immutable_bindings_and_values_of_the_wrong_type() {
+        for (source, span, message) in [
+            (
+                "x := 1; x = 2;",
+                "x",
+                "cannot assign to immutable binding `x`",
+            ),
+            (
+                "x :~ 1; x = false;",
+                "false",
+                "expected integer, found boolean",
+            ),
+            (
+                "f(n: Int) -> Int { n = 2; <- n; }",
+                "n",
+                "cannot assign to immutable binding `n`",
+            ),
+        ] {
+            let errors = compile(source, None).unwrap_err();
+
+            assert_eq!(errors[0].message(), message, "{source}");
+            assert_eq!(&source[errors[0].span()], span, "{source}");
+        }
+    }
+
+    #[test]
     fn language_conformance() {
         let cases = [
+            (
+                "mutable-bindings",
+                include_str!("../../../tests/conformance/mutable-bindings.on"),
+                "40\n",
+                Some(40),
+            ),
             (
                 "short-circuit",
                 include_str!("../../../tests/conformance/short-circuit.on"),

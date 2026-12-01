@@ -66,6 +66,7 @@ pub(super) struct Binding {
     pub(super) name: String,
     pub(super) span: Range<usize>,
     pub(super) initializer: SpannedExpr,
+    pub(super) mutable: bool,
 }
 
 pub(super) struct Parameter {
@@ -84,6 +85,11 @@ pub(super) struct FunctionDecl {
 
 pub(super) enum Statement {
     Bind(Binding),
+    Assign {
+        name: String,
+        span: Range<usize>,
+        value: SpannedExpr,
+    },
     Function(FunctionDecl),
     Call {
         name: String,
