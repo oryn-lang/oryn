@@ -97,12 +97,16 @@ where
         let conditional = just(Token::If)
             .ignore_then(expr.clone())
             .then(braced_block.clone())
-            .then(just(Token::Else).ignore_then(braced_block).or_not())
+            .then(just(Token::Else).ignore_then(braced_block.clone()).or_not())
             .map(|((condition, body), els)| Statement::If {
                 condition,
                 body,
                 els,
             });
+        let while_loop = just(Token::While)
+            .ignore_then(expr.clone())
+            .then(braced_block)
+            .map(|(condition, body)| Statement::While { condition, body });
         let return_statement = just(Token::Return)
             .ignore_then(expr)
             .then_ignore(just(Token::Semicolon));
@@ -112,6 +116,7 @@ where
             .or(function)
             .or(call)
             .or(conditional)
+            .or(while_loop)
             .repeated()
             .collect()
             .then(return_statement.or_not())

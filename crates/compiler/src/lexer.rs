@@ -24,6 +24,8 @@ pub(crate) enum Token<'src> {
     Identifier(&'src str),
     #[token("if")]
     If,
+    #[token("while")]
+    While,
     #[token("else")]
     Else,
     #[token("{")]
@@ -85,6 +87,7 @@ impl Display for Token<'_> {
             Self::OrOr => f.write_str("||"),
             Self::Identifier(name) => f.write_str(name),
             Self::If => f.write_str("if"),
+            Self::While => f.write_str("while"),
             Self::Else => f.write_str("else"),
             Self::LeftBrace => f.write_str("{"),
             Self::RightBrace => f.write_str("}"),

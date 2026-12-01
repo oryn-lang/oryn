@@ -150,6 +150,14 @@ pub(super) fn emit_block(
                     patch_false_jump(instructions, false_jump);
                 }
             }
+            Statement::While { condition, body } => {
+                let loop_start = instructions.len();
+                let exit_jump = emit_false_jump(condition, locals, instructions, context)?;
+
+                emit_scoped_block(body, locals, instructions, context)?;
+                instructions.push(Instruction::Jump(loop_start));
+                patch_false_jump(instructions, exit_jump);
+            }
         }
     }
 

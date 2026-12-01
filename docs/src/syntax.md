@@ -3,7 +3,7 @@
 ## Statements
 
 End a binding, assignment, function call, or return statement with a semicolon (`;`).
-The closing brace ends an [`if` statement](control-flow.md). Newlines are
+The closing brace ends an [`if` or `while` statement](control-flow.md). Newlines are
 whitespace, so a statement can span multiple lines, and a line can contain
 multiple statements.
 

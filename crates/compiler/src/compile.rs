@@ -284,6 +284,12 @@ mod tests {
     fn language_conformance() {
         let cases = [
             (
+                "while",
+                include_str!("../../../tests/conformance/while.on"),
+                "",
+                Some(5050),
+            ),
+            (
                 "mutable-bindings",
                 include_str!("../../../tests/conformance/mutable-bindings.on"),
                 "40\n",

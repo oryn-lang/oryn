@@ -101,6 +101,10 @@ pub(super) enum Statement {
         body: Block,
         els: Option<Block>,
     },
+    While {
+        condition: SpannedExpr,
+        body: Block,
+    },
 }
 
 pub(super) struct Block {

@@ -1,0 +1,14 @@
+n :~ 1;
+sum :~ 0;
+
+while n <= 100 {
+    term := n;
+    sum = sum + term;
+    n = n + 1;
+}
+
+while false {
+    sum = 0;
+}
+
+<- sum;
