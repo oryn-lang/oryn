@@ -1,0 +1,4 @@
+print(false && (1 / 0 > 0));
+print(true || (1 / 0 > 0));
+print(true || false && false);
+print(40 >= 40 && 40 <= 40 && 40 != 41);

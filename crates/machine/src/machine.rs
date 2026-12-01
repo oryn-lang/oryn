@@ -86,20 +86,52 @@ impl Machine {
 
                     stack.push(Value::Bool(left > right));
                 }
+                Instruction::IntGe => {
+                    let (left, right) = pop_int_operands(&mut stack)?;
+
+                    stack.push(Value::Bool(left >= right));
+                }
                 Instruction::IntLt => {
                     let (left, right) = pop_int_operands(&mut stack)?;
 
                     stack.push(Value::Bool(left < right));
+                }
+                Instruction::IntLe => {
+                    let (left, right) = pop_int_operands(&mut stack)?;
+
+                    stack.push(Value::Bool(left <= right));
                 }
                 Instruction::IntEq => {
                     let (left, right) = pop_int_operands(&mut stack)?;
 
                     stack.push(Value::Bool(left == right));
                 }
+                Instruction::IntNe => {
+                    let (left, right) = pop_int_operands(&mut stack)?;
+
+                    stack.push(Value::Bool(left != right));
+                }
                 Instruction::NotBool => {
                     let value = pop_bool(&mut stack)?;
 
                     stack.push(Value::Bool(!value));
+                }
+                Instruction::CheckBool => {
+                    let value = pop_bool(&mut stack)?;
+
+                    stack.push(Value::Bool(value));
+                }
+                Instruction::ShortCircuit { when, target } => {
+                    let value = pop_bool(&mut stack)?;
+
+                    if value == *when {
+                        if *target >= self.instructions.len() {
+                            return Err(MachineError::InvalidJumpTarget(*target));
+                        }
+
+                        stack.push(Value::Bool(value));
+                        next_instruction = *target;
+                    }
                 }
                 Instruction::Jump(target) => {
                     if *target >= self.instructions.len() {
@@ -132,7 +164,9 @@ impl Machine {
                         .len()
                         .checked_sub(*argc)
                         .ok_or(MachineError::StackUnderflow)?;
+
                     natives.call(name, &stack[start..], output)?;
+
                     stack.truncate(start);
                 }
                 Instruction::Return => {

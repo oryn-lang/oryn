@@ -42,18 +42,34 @@ evaluation fails with an integer overflow error.
 
 ## Integer comparisons
 
-`left > right` tests whether the left integer is greater than the right.
-`left < right` tests whether it is less. `left == right` tests whether the
-two integers are equal. Each comparison returns `true` or `false`.
+| Operator | Tests whether the left integer is |
+| --- | --- |
+| `>` | Greater than the right integer |
+| `>=` | Greater than or equal to the right integer |
+| `<` | Less than the right integer |
+| `<=` | Less than or equal to the right integer |
+| `==` | Equal to the right integer |
+| `!=` | Different from the right integer |
+
+Each comparison returns `true` or `false`.
 
 Comparisons bind less tightly than arithmetic, so `2 + 3 == 5` compares
 `(2 + 3)` with `5`. Write one comparison at a time. A chain such as
 `1 < 2 < 3` is a syntax error.
 
-## Boolean negation (`!`)
+## Boolean operators
 
 `!value` flips a boolean. For example, `!false` evaluates to `true`.
 Applying `!` to an integer causes a type error.
 
 `!` binds more tightly than arithmetic and comparisons. To negate a
 comparison, wrap it in parentheses, as in `!(score > 40)`.
+
+`left && right` returns `false` immediately if `left` is `false`.
+`left || right` returns `true` immediately if `left` is `true`.
+Otherwise, the operator evaluates and returns `right`. Every operand
+that is evaluated must be a boolean.
+
+Comparisons bind more tightly than `&&`, and `&&` binds more tightly
+than `||`. For example, `ready || score >= 40 && score <= 100` checks
+whether `ready` is true or both comparisons are true.

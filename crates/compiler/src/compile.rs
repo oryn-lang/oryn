@@ -49,8 +49,13 @@ pub enum Operator {
     Mul,
     Div,
     Gt,
+    Ge,
     Lt,
+    Le,
     Eq,
+    Ne,
+    And,
+    Or,
 }
 
 struct Binding {
@@ -192,6 +197,7 @@ fn emit(
         Expr::Bool(value) => instructions.push(Instruction::PushBool(value)),
         Expr::Not { count, operand } => {
             emit(*operand, locals, instructions)?;
+
             for _ in 0..count {
                 instructions.push(Instruction::NotBool);
             }
@@ -206,18 +212,37 @@ fn emit(
         }
         Expr::Chain { first, rest } => {
             emit(*first, locals, instructions)?;
-            for (operator, operand) in rest {
-                emit(operand, locals, instructions)?;
 
-                instructions.push(match operator {
+            for (operator, operand) in rest {
+                let instruction = match operator {
                     Operator::Add => Instruction::AddInt,
                     Operator::Sub => Instruction::SubInt,
                     Operator::Mul => Instruction::MulInt,
                     Operator::Div => Instruction::DivInt,
                     Operator::Gt => Instruction::IntGt,
+                    Operator::Ge => Instruction::IntGe,
                     Operator::Lt => Instruction::IntLt,
+                    Operator::Le => Instruction::IntLe,
                     Operator::Eq => Instruction::IntEq,
-                });
+                    Operator::Ne => Instruction::IntNe,
+                    Operator::And | Operator::Or => {
+                        let when = matches!(operator, Operator::Or);
+                        let jump = instructions.len();
+                        instructions.push(Instruction::ShortCircuit { when, target: 0 });
+
+                        emit(operand, locals, instructions)?;
+                        instructions.push(Instruction::CheckBool);
+                        instructions[jump] = Instruction::ShortCircuit {
+                            when,
+                            target: instructions.len(),
+                        };
+
+                        continue;
+                    }
+                };
+
+                emit(operand, locals, instructions)?;
+                instructions.push(instruction);
             }
         }
     }
@@ -396,19 +421,30 @@ where
             .map(Expr::chain);
 
         // Compare complete arithmetic expressions and allow one comparison at this level.
-        let comparison = choice((
+        let compare = choice((
             just(Token::GreaterThan).to(Operator::Gt),
+            just(Token::GreaterEqual).to(Operator::Ge),
             just(Token::LessThan).to(Operator::Lt),
+            just(Token::LessEqual).to(Operator::Le),
             just(Token::EqualEqual).to(Operator::Eq),
+            just(Token::NotEqual).to(Operator::Ne),
         ));
-        sum.clone()
-            .then(
-                comparison
-                    .then(sum)
-                    .repeated()
-                    .at_most(1)
-                    .collect::<Vec<_>>(),
-            )
+        let comparison = sum
+            .clone()
+            .then(compare.then(sum).repeated().at_most(1).collect::<Vec<_>>())
+            .map(Expr::chain)
+            .boxed();
+
+        let and = just(Token::AndAnd).to(Operator::And);
+        let conjunction = comparison
+            .clone()
+            .then(and.then(comparison).repeated().collect::<Vec<_>>())
+            .map(Expr::chain);
+
+        let or = just(Token::OrOr).to(Operator::Or);
+        conjunction
+            .clone()
+            .then(or.then(conjunction).repeated().collect::<Vec<_>>())
             .map(Expr::chain)
     })
 }

@@ -14,6 +14,10 @@ pub(crate) enum Token<'src> {
     False,
     #[token("!")]
     Bang,
+    #[token("&&")]
+    AndAnd,
+    #[token("||")]
+    OrOr,
     #[regex("[a-zA-Z_][a-zA-Z_0-9]*")]
     Identifier(&'src str),
     #[token("if")]
@@ -42,10 +46,16 @@ pub(crate) enum Token<'src> {
     Slash,
     #[token(">")]
     GreaterThan,
+    #[token(">=")]
+    GreaterEqual,
     #[token("<")]
     LessThan,
+    #[token("<=")]
+    LessEqual,
     #[token("==")]
     EqualEqual,
+    #[token("!=")]
+    NotEqual,
     #[token("(")]
     LeftParen,
     #[token(")")]
@@ -60,6 +70,8 @@ impl Display for Token<'_> {
             Self::True => f.write_str("true"),
             Self::False => f.write_str("false"),
             Self::Bang => f.write_str("!"),
+            Self::AndAnd => f.write_str("&&"),
+            Self::OrOr => f.write_str("||"),
             Self::Identifier(name) => f.write_str(name),
             Self::If => f.write_str("if"),
             Self::Else => f.write_str("else"),
@@ -74,8 +86,11 @@ impl Display for Token<'_> {
             Self::Star => f.write_str("*"),
             Self::Slash => f.write_str("/"),
             Self::GreaterThan => f.write_str(">"),
+            Self::GreaterEqual => f.write_str(">="),
             Self::LessThan => f.write_str("<"),
+            Self::LessEqual => f.write_str("<="),
             Self::EqualEqual => f.write_str("=="),
+            Self::NotEqual => f.write_str("!="),
             Self::LeftParen => f.write_str("("),
             Self::RightParen => f.write_str(")"),
             Self::Invalid(text) => write!(f, "{}", text.escape_debug()),
