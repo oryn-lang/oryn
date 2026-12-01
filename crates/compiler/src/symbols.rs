@@ -1,6 +1,6 @@
 use std::{collections::HashMap, ops::Range};
 
-use crate::ast::{Statement, StructDecl};
+use crate::ast::{Parameter, Statement, StructDecl};
 
 /// Source locations and hover text for struct names and fields.
 #[derive(Default)]
@@ -73,6 +73,17 @@ impl StructSymbols {
                 self.uses.insert(name.span.clone(), definition.clone());
             }
         }
+    }
+
+    pub(super) fn declare_trait_field(&mut self, field: &Parameter) {
+        self.declarations.insert(
+            field.span.clone(),
+            format!("{}: {}", field.name, field.kind.name),
+        );
+    }
+
+    pub(super) fn add_composed_field(&mut self, layout: usize, declaration: &Range<usize>) {
+        self.layouts[layout].1.push(declaration.clone());
     }
 
     pub(super) fn record(&mut self, span: Range<usize>, layout: usize, slot: Option<usize>) {

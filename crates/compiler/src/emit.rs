@@ -9,6 +9,7 @@ use oryn_machine::{
 use crate::{
     StructSymbols, SyntaxError,
     ast::{Block, Expr, Operator, SpannedExpr, Statement},
+    traits::{MethodReceiver, Receiver, Traits},
     types::StructTypes,
 };
 
@@ -31,6 +32,8 @@ pub(super) struct CompileContext<'a, 'host> {
     pub(super) natives: Option<&'a NativeFunctions<'host>>,
     pub(super) return_kind: Option<Type>,
     pub(super) symbols: Option<&'a RefCell<StructSymbols>>,
+    pub(super) traits: &'a Traits<'a>,
+    pub(super) receiver: Option<Receiver<'a>>,
 }
 
 pub(super) fn emit_block(
@@ -79,7 +82,18 @@ pub(super) fn emit_block(
                 let mut kind = local.kind;
                 let mut path = Vec::with_capacity(fields.len());
 
-                for (field, span) in fields {
+                let mut fields = fields.into_iter();
+                while let Some((mut field, mut span)) = fields.next() {
+                    if let Type::Struct(layout) = kind
+                        && context.traits.composition(layout, &field).is_some()
+                    {
+                        let (member, member_span) = fields.next().ok_or_else(|| SyntaxError {
+                            span: span.clone(),
+                            message: format!("composition `{field}` requires a field name"),
+                        })?;
+                        field = format!("{field}.{member}");
+                        span = member_span;
+                    }
                     let (slot, field_kind) = resolve_field(kind, &field, span, context)?;
                     path.push(slot);
                     kind = field_kind;
@@ -106,6 +120,22 @@ pub(super) fn emit_block(
                     span: declaration.span,
                     message: "struct declarations must be at file scope".into(),
                 });
+            }
+            Statement::Trait(declaration) => {
+                return Err(SyntaxError {
+                    span: declaration.span,
+                    message: "trait declarations must be at file scope".into(),
+                });
+            }
+            Statement::TraitImpl(implementation) => {
+                return Err(SyntaxError {
+                    span: implementation.target.span,
+                    message: "trait implementations must be at file scope".into(),
+                });
+            }
+            Statement::MethodCall(call) => {
+                emit(call, locals, instructions, context)?;
+                instructions.push(Instruction::Pop);
             }
             Statement::Call {
                 name,
@@ -415,12 +445,96 @@ fn emit(
             });
             Type::Struct(index)
         }
-        Expr::Field { base, name, span } => {
-            let actual = emit(*base, locals, instructions, context)?;
-            let (slot, kind) = resolve_field(actual, &name, span, context)?;
+        Expr::Field { .. } => {
+            let span = expr.span.into_range();
+            let base = emit_member_base(expr, false, locals, instructions, context)?;
+            if let Some(alias) = base.alias {
+                return Err(SyntaxError {
+                    span,
+                    message: format!("composition `{alias}` requires a field or method name"),
+                });
+            }
 
-            instructions.push(Instruction::LoadField(slot));
-            kind
+            base.kind
+        }
+        Expr::Receiver => {
+            let Some(receiver) = context.receiver else {
+                return Err(SyntaxError {
+                    span: expr.span.into_range(),
+                    message: "receiver is only available inside an instance method".into(),
+                });
+            };
+            let Some(layout) = receiver.layout else {
+                return Err(SyntaxError {
+                    span: expr.span.into_range(),
+                    message: "trait defaults can only access fields and methods of their trait"
+                        .into(),
+                });
+            };
+
+            instructions.push(Instruction::LoadLocal(0));
+            Type::Struct(layout)
+        }
+        Expr::MethodCall {
+            base,
+            name,
+            span,
+            arguments,
+        } => {
+            let receiver = if matches!(base.inner, Expr::Receiver) {
+                let receiver = context.receiver.ok_or_else(|| SyntaxError {
+                    span: base.span.into_range(),
+                    message: "receiver is only available inside an instance method".into(),
+                })?;
+                if receiver.layout.is_some() {
+                    instructions.push(Instruction::LoadLocal(0));
+                }
+                MethodReceiver::WithinTrait(receiver)
+            } else {
+                let base = emit_member_base(*base, true, locals, instructions, context)?;
+                let Type::Struct(layout) = base.kind else {
+                    return Err(SyntaxError {
+                        span,
+                        message: format!(
+                            "cannot call method `{name}` on {}",
+                            context.structs.name(base.kind)
+                        ),
+                    });
+                };
+                match base.alias {
+                    Some(alias) => MethodReceiver::Qualified {
+                        layout,
+                        interface: context
+                            .traits
+                            .composition(layout, &alias)
+                            .expect("resolved composition"),
+                        has_receiver: !base.is_static,
+                    },
+                    None if base.is_static => MethodReceiver::Static(layout),
+                    None => MethodReceiver::Instance(layout),
+                }
+            };
+            let (signature, target) =
+                context
+                    .traits
+                    .resolve(receiver, &name, span.clone(), context.structs)?;
+            let argc = emit_call_arguments(
+                &signature.parameters,
+                &name,
+                span,
+                arguments,
+                locals,
+                instructions,
+                context,
+            )?;
+            if let Some(function) = target {
+                instructions.push(Instruction::Call {
+                    function,
+                    argc: argc + usize::from(signature.has_receiver),
+                });
+            }
+
+            signature.result
         }
         Expr::Call {
             name,
@@ -504,6 +618,102 @@ fn emit(
     Ok(kind)
 }
 
+struct MemberBase {
+    kind: Type,
+    alias: Option<String>,
+    is_static: bool,
+}
+
+fn emit_member_base(
+    expression: SpannedExpr,
+    allow_static: bool,
+    locals: &HashMap<String, Local>,
+    instructions: &mut Vec<Instruction>,
+    context: &CompileContext<'_, '_>,
+) -> Result<MemberBase, SyntaxError> {
+    if let Expr::Field { base, name, span } = expression.inner {
+        if matches!(base.inner, Expr::Receiver)
+            && let Some(receiver) = context.receiver
+            && let Some(kind) =
+                emit_composed_receiver_field(receiver, &name, &span, instructions, context)
+        {
+            return Ok(MemberBase {
+                kind,
+                alias: None,
+                is_static: false,
+            });
+        }
+        let mut base = emit_member_base(*base, allow_static, locals, instructions, context)?;
+        if base.alias.is_none()
+            && let Type::Struct(layout) = base.kind
+            && context.traits.composition(layout, &name).is_some()
+        {
+            base.alias = Some(name);
+            return Ok(base);
+        }
+        if base.is_static {
+            return Err(SyntaxError {
+                span,
+                message: format!(
+                    "unknown composition `{name}` on `{}`",
+                    context.structs.name(base.kind)
+                ),
+            });
+        }
+        let name = match base.alias.take() {
+            Some(alias) => format!("{alias}.{name}"),
+            None => name,
+        };
+        let (slot, kind) = resolve_field(base.kind, &name, span, context)?;
+        instructions.push(Instruction::LoadField(slot));
+        base.kind = kind;
+
+        return Ok(base);
+    }
+    if allow_static
+        && let Expr::Name { name, span } = &expression.inner
+        && !locals.contains_key(name)
+        && let Some(layout) = context.structs.index(name)
+    {
+        if let Some(symbols) = context.symbols {
+            symbols.borrow_mut().record(span.clone(), layout, None);
+        }
+        return Ok(MemberBase {
+            kind: Type::Struct(layout),
+            alias: None,
+            is_static: true,
+        });
+    }
+    let kind = emit(expression, locals, instructions, context)?;
+
+    Ok(MemberBase {
+        kind,
+        alias: None,
+        is_static: false,
+    })
+}
+
+fn emit_composed_receiver_field(
+    receiver: Receiver<'_>,
+    name: &str,
+    span: &Range<usize>,
+    instructions: &mut Vec<Instruction>,
+    context: &CompileContext<'_, '_>,
+) -> Option<Type> {
+    let (kind, slot) = context.traits.receiver_field(receiver, name)?;
+    if let Some(slot) = slot {
+        instructions.push(Instruction::LoadLocal(0));
+        instructions.push(Instruction::LoadField(slot));
+        if let Some(symbols) = context.symbols {
+            symbols
+                .borrow_mut()
+                .record(span.clone(), receiver.layout.unwrap(), Some(slot));
+        }
+    }
+
+    Some(kind)
+}
+
 fn resolve_field(
     kind: Type,
     name: &str,
@@ -552,23 +762,44 @@ fn emit_user_call(
     instructions: &mut Vec<Instruction>,
     context: &CompileContext<'_, '_>,
 ) -> Result<(), SyntaxError> {
+    let argc = emit_call_arguments(
+        &signature.parameters,
+        name,
+        span,
+        arguments,
+        locals,
+        instructions,
+        context,
+    )?;
+    instructions.push(Instruction::Call {
+        function: signature.index,
+        argc,
+    });
+    Ok(())
+}
+
+fn emit_call_arguments(
+    parameters: &[Type],
+    name: &str,
+    span: Range<usize>,
+    arguments: Vec<SpannedExpr>,
+    locals: &HashMap<String, Local>,
+    instructions: &mut Vec<Instruction>,
+    context: &CompileContext<'_, '_>,
+) -> Result<usize, SyntaxError> {
     let argc = arguments.len();
-    let expected = signature.parameters.len();
+    let expected = parameters.len();
     if argc != expected {
         return Err(SyntaxError {
             span,
             message: format!("function `{name}` expects {expected} arguments, found {argc}"),
         });
     }
-    for (argument, expected) in arguments.into_iter().zip(&signature.parameters) {
+    for (argument, expected) in arguments.into_iter().zip(parameters) {
         emit_expected(argument, *expected, locals, instructions, context)?;
     }
 
-    instructions.push(Instruction::Call {
-        function: signature.index,
-        argc,
-    });
-    Ok(())
+    Ok(argc)
 }
 
 fn emit_expected(

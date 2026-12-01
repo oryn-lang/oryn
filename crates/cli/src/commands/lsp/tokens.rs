@@ -41,22 +41,22 @@ pub(super) fn highlight(document: &Document) -> Vec<SemanticToken> {
     let mut previous_line = 0;
     let mut previous_start = 0;
     let mut parameter_end = 0;
-    let mut struct_bodies = Vec::new();
+    let mut declaration_bodies = Vec::new();
 
     for (index, (token, span)) in lexed.iter().enumerate() {
         match token {
-            Token::LeftBrace => {
+            Token::LeftBrace | Token::LeftBracket => {
                 let declaration = index > 0 && lexed[index - 1].0 == Token::DeclareType;
-                struct_bodies.push(declaration);
+                declaration_bodies.push(declaration);
             }
-            Token::RightBrace => {
-                struct_bodies.pop();
+            Token::RightBrace | Token::RightBracket => {
+                declaration_bodies.pop();
             }
             _ => {}
         }
 
-        let in_struct_declaration = struct_bodies.last().copied().unwrap_or_default();
-        let Some(kind) = classify(&lexed, index, &mut parameter_end, in_struct_declaration) else {
+        let in_type_declaration = declaration_bodies.last().copied().unwrap_or_default();
+        let Some(kind) = classify(&lexed, index, &mut parameter_end, in_type_declaration) else {
             continue;
         };
 
@@ -90,7 +90,7 @@ fn classify(
     tokens: &[(Token<'_>, Range<usize>)],
     index: usize,
     parameter_end: &mut usize,
-    in_struct_declaration: bool,
+    in_type_declaration: bool,
 ) -> Option<Kind> {
     let token = &tokens[index].0;
 
@@ -107,15 +107,44 @@ fn classify(
             let in_parameters = index < *parameter_end;
 
             if matches!(previous, Some(Token::Dot)) {
-                Kind::Property
+                if matches!(next, Some(Token::LeftParen)) {
+                    Kind::Function
+                } else {
+                    Kind::Property
+                }
             } else if matches!(next, Some(Token::DeclareType))
                 || matches!(previous, Some(Token::Arrow))
-                || ((in_parameters || in_struct_declaration)
+                || (matches!(previous, Some(Token::Plus | Token::Colon))
+                    && matches!(next, Some(Token::LeftBracket)))
+                || matches!(
+                    &tokens[index + 1..],
+                    [
+                        (Token::Plus, _),
+                        (Token::Identifier(_), _),
+                        (Token::LeftBracket, _),
+                        ..
+                    ] | [
+                        (Token::Plus, _),
+                        (Token::Identifier(_), _),
+                        (Token::Colon, _),
+                        (Token::Identifier(_), _),
+                        (Token::LeftBracket, _),
+                        ..
+                    ]
+                )
+                || ((in_parameters || in_type_declaration)
                     && matches!(previous, Some(Token::Colon)))
                 || matches!(
                     &tokens[index + 1..],
                     [
                         (Token::LeftBrace, _),
+                        (Token::Identifier(_), _),
+                        (Token::Colon, _),
+                        ..
+                    ] | [
+                        (Token::LeftBrace, _),
+                        (Token::Identifier(_), _),
+                        (Token::Dot, _),
                         (Token::Identifier(_), _),
                         (Token::Colon, _),
                         ..
@@ -155,6 +184,8 @@ fn classify(
         | Token::NotEqual => Kind::Operator,
         Token::LeftBrace
         | Token::RightBrace
+        | Token::LeftBracket
+        | Token::RightBracket
         | Token::Colon
         | Token::Arrow
         | Token::Dot

@@ -9,8 +9,8 @@ use logos::Logos;
 use crate::{
     SyntaxError,
     ast::{
-        Binding, Block, Expr, FunctionDecl, Operator, Parameter, SpannedExpr, Statement,
-        StructDecl, TypeName,
+        Binding, Block, Expr, FunctionDecl, MethodDecl, Operator, Parameter, SpannedExpr,
+        Statement, StructDecl, TraitDecl, TraitImpl, TypeName,
     },
     lexer::Token,
 };
@@ -78,6 +78,13 @@ where
                 span,
                 arguments,
             });
+        let method_call = expr
+            .clone()
+            .then_ignore(just(Token::Semicolon))
+            .try_map(|expr, span| match expr.inner {
+                Expr::MethodCall { .. } => Ok(Statement::MethodCall(expr)),
+                _ => Err(Rich::custom(span, "expected method call")),
+            });
 
         let braced_block = block.delimited_by(just(Token::LeftBrace), just(Token::RightBrace));
         let parameter = name()
@@ -89,6 +96,90 @@ where
             .separated_by(just(Token::Comma))
             .collect()
             .delimited_by(just(Token::LeftParen), just(Token::RightParen));
+        let method_parameters = just(Token::Dot)
+            .ignore_then(
+                just(Token::Comma)
+                    .ignore_then(
+                        parameter
+                            .clone()
+                            .separated_by(just(Token::Comma))
+                            .at_least(1)
+                            .collect(),
+                    )
+                    .or_not(),
+            )
+            .map(|parameters| (true, parameters.unwrap_or_default()))
+            .delimited_by(just(Token::LeftParen), just(Token::RightParen))
+            .or(parameters.clone().map(|parameters| (false, parameters)));
+        let method = name()
+            .then(method_parameters)
+            .then_ignore(just(Token::Arrow))
+            .then(type_name())
+            .then(
+                braced_block
+                    .clone()
+                    .map(Some)
+                    .or(just(Token::Semicolon).to(None)),
+            )
+            .map(
+                |((((name, span), (has_receiver, parameters)), result), body)| MethodDecl {
+                    name,
+                    span,
+                    has_receiver,
+                    parameters,
+                    result,
+                    body,
+                },
+            );
+        let methods = method
+            .clone()
+            .repeated()
+            .collect()
+            .delimited_by(just(Token::LeftBracket), just(Token::RightBracket));
+        enum TraitMember {
+            Field(Parameter),
+            Method(MethodDecl),
+        }
+        let trait_members = parameter
+            .clone()
+            .then_ignore(just(Token::Semicolon))
+            .map(TraitMember::Field)
+            .or(method.map(TraitMember::Method))
+            .repeated()
+            .collect::<Vec<_>>()
+            .delimited_by(just(Token::LeftBracket), just(Token::RightBracket));
+        let trait_declaration = name()
+            .then_ignore(just(Token::DeclareType))
+            .then(trait_members)
+            .map(|((name, span), members)| {
+                let mut fields = Vec::new();
+                let mut methods = Vec::new();
+                for member in members {
+                    match member {
+                        TraitMember::Field(field) => fields.push(field),
+                        TraitMember::Method(method) => methods.push(method),
+                    }
+                }
+                Statement::Trait(TraitDecl {
+                    name,
+                    span,
+                    fields,
+                    methods,
+                })
+            });
+        let trait_implementation = type_name()
+            .then_ignore(just(Token::Plus))
+            .then(type_name().then_ignore(just(Token::Colon)).or_not())
+            .then(type_name())
+            .then(methods)
+            .map(|(((target, alias), interface), methods)| {
+                Statement::TraitImpl(TraitImpl {
+                    target,
+                    alias,
+                    interface,
+                    methods,
+                })
+            });
         let fields = parameter
             .separated_by(just(Token::Comma))
             .at_least(1)
@@ -132,11 +223,14 @@ where
 
         binding
             .or(structure)
+            .or(trait_declaration)
+            .or(trait_implementation)
             .or(assignment)
             .or(function)
             .or(call)
             .or(conditional)
             .or(while_loop)
+            .or(method_call)
             .repeated()
             .collect()
             .then(return_statement.or_not())
@@ -206,9 +300,16 @@ where
             });
         // A named field distinguishes a literal from the block after a condition.
         let fields = name()
+            .then(just(Token::Dot).ignore_then(name()).or_not())
             .then_ignore(just(Token::Colon))
             .then(expr.clone())
-            .map(|((name, span), value)| (name, span, value))
+            .map(|(((name, span), field), value)| {
+                let (name, span) = match field {
+                    Some((field, span)) => (format!("{name}.{field}"), span),
+                    None => (name, span),
+                };
+                (name, span, value)
+            })
             .separated_by(just(Token::Comma))
             .at_least(1)
             .allow_trailing()
@@ -217,6 +318,19 @@ where
         let structure = name()
             .then(fields)
             .map(|((name, span), fields)| Expr::Struct { name, span, fields });
+        let member = just(Token::Dot)
+            .ignore_then(name())
+            .then(arguments(expr.clone()).or_not())
+            .spanned();
+        let implicit_member = member.clone().map(|member: Spanned<_>| {
+            let start = member.span.start;
+            let receiver = Spanned {
+                span: (start..start + 1).into(),
+                inner: Expr::Receiver,
+            };
+
+            member_expression(receiver, member)
+        });
         let atom = integer
             .or(string)
             .or(boolean)
@@ -227,17 +341,8 @@ where
                 .delimited_by(just(Token::LeftParen), just(Token::RightParen))
                 .map(|expr: SpannedExpr| expr.inner))
             .spanned()
-            .foldl(
-                just(Token::Dot).ignore_then(name()).repeated(),
-                |base: SpannedExpr, (name, span)| Spanned {
-                    span: (base.span.start..span.end).into(),
-                    inner: Expr::Field {
-                        base: Box::new(base),
-                        name,
-                        span,
-                    },
-                },
-            )
+            .or(implicit_member)
+            .foldl(member.repeated(), member_expression)
             .boxed();
 
         let unary = just(Token::Bang)
@@ -311,6 +416,25 @@ where
             .then(or.then(conjunction).repeated().collect::<Vec<_>>())
             .map(Expr::chain)
     })
+}
+
+type Member = ((String, Range<usize>), Option<Vec<SpannedExpr>>);
+
+fn member_expression(base: SpannedExpr, member: Spanned<Member>) -> SpannedExpr {
+    let ((name, span), arguments) = member.inner;
+    let range = (base.span.start..member.span.end).into();
+    let base = Box::new(base);
+    let inner = match arguments {
+        Some(arguments) => Expr::MethodCall {
+            base,
+            name,
+            span,
+            arguments,
+        },
+        None => Expr::Field { base, name, span },
+    };
+
+    Spanned { span: range, inner }
 }
 
 #[cfg(test)]

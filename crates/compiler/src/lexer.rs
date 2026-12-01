@@ -37,6 +37,10 @@ pub enum Token<'src> {
     LeftBrace,
     #[token("}")]
     RightBrace,
+    #[token("[")]
+    LeftBracket,
+    #[token("]")]
+    RightBracket,
     #[token("<-")]
     Return,
     #[token(":=")]
@@ -121,6 +125,8 @@ impl Display for Token<'_> {
             Self::Else => f.write_str("else"),
             Self::LeftBrace => f.write_str("{"),
             Self::RightBrace => f.write_str("}"),
+            Self::LeftBracket => f.write_str("["),
+            Self::RightBracket => f.write_str("]"),
             Self::Return => f.write_str("<-"),
             Self::Bind => f.write_str(":="),
             Self::BindMut => f.write_str(":~"),

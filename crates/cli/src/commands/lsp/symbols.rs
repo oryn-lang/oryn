@@ -33,8 +33,8 @@ fn brace_ends(tokens: &[LexedToken<'_>], eof: usize) -> Vec<usize> {
 
     for (index, (token, span)) in tokens.iter().enumerate() {
         match token {
-            Token::LeftBrace => openings.push(index),
-            Token::RightBrace => {
+            Token::LeftBrace | Token::LeftBracket => openings.push(index),
+            Token::RightBrace | Token::RightBracket => {
                 if let Some(open) = openings.pop() {
                     ends[open] = span.start;
                 }
@@ -55,7 +55,7 @@ fn symbols(tokens: &[LexedToken<'_>], eof: usize) -> Vec<Symbol> {
     for (index, (token, span)) in tokens.iter().enumerate() {
         let (scope_end, function) = *scopes.last().unwrap();
         let name = match token {
-            Token::LeftBrace => {
+            Token::LeftBrace | Token::LeftBracket => {
                 let owner = if function_body == Some(index) {
                     Some(span.end)
                 } else {
@@ -64,7 +64,7 @@ fn symbols(tokens: &[LexedToken<'_>], eof: usize) -> Vec<Symbol> {
                 scopes.push((ends[index], owner));
                 continue;
             }
-            Token::RightBrace if scopes.len() > 1 => {
+            Token::RightBrace | Token::RightBracket if scopes.len() > 1 => {
                 scopes.pop();
                 continue;
             }

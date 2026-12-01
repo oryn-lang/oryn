@@ -1,12 +1,13 @@
 use std::{cell::RefCell, collections::HashMap};
 
-use oryn_machine::{Function, Instruction, NativeFunctions, Program};
+use oryn_machine::{Function, Instruction, NativeFunctions, Program, Type};
 
 use crate::{
     StructSymbols, SyntaxError,
-    ast::{Block, Statement},
+    ast::{Block, Parameter, Statement},
     emit::{CompileContext, FunctionSignature, Local, emit_block},
     parser::parse_program,
+    traits::{Receiver, Traits},
     types::StructTypes,
 };
 
@@ -49,14 +50,27 @@ fn emit_program(
             .borrow_mut()
             .collect(&struct_declarations, &remaining);
     }
-    let structs = StructTypes::collect(struct_declarations)?;
+    let mut structs = StructTypes::collect(struct_declarations)?;
 
     let mut declarations = Vec::new();
     let mut statements = Vec::new();
+    let mut trait_declarations = Vec::new();
+    let mut trait_implementations = Vec::new();
     for statement in remaining {
-        let Statement::Function(declaration) = statement else {
-            statements.push(statement);
-            continue;
+        let declaration = match statement {
+            Statement::Function(declaration) => declaration,
+            Statement::Trait(declaration) => {
+                trait_declarations.push(declaration);
+                continue;
+            }
+            Statement::TraitImpl(implementation) => {
+                trait_implementations.push(implementation);
+                continue;
+            }
+            _ => {
+                statements.push(statement);
+                continue;
+            }
         };
         if signatures.contains_key(&declaration.name)
             || natives
@@ -84,13 +98,49 @@ fn emit_program(
         declarations.push(declaration);
     }
 
+    let traits = Traits::collect(
+        &trait_declarations,
+        &trait_implementations,
+        &mut structs,
+        declarations.len(),
+        symbols,
+    )?;
     let context = CompileContext {
         functions: &signatures,
         structs: &structs,
         natives,
         return_kind: None,
         symbols,
+        traits: &traits,
+        receiver: None,
     };
+
+    // Check defaults against the contract even when every implementation overrides them.
+    for declaration in &trait_declarations {
+        for method in &declaration.methods {
+            let Some(body) = &method.body else {
+                continue;
+            };
+            let signature = traits.signature(&declaration.name, &method.name);
+            let context = CompileContext {
+                return_kind: Some(signature.result),
+                receiver: signature.has_receiver.then_some(Receiver {
+                    interface: &declaration.name,
+                    layout: None,
+                }),
+                ..context
+            };
+            emit_function_body(
+                &method.name,
+                &method.span,
+                &method.parameters,
+                &signature.parameters,
+                body.clone(),
+                &context,
+            )?;
+        }
+    }
+
     let returns = program.result.is_some();
     let mut entry = Vec::new();
     emit_block(
@@ -108,48 +158,56 @@ fn emit_program(
 
     let mut functions = Vec::with_capacity(declarations.len());
     for declaration in declarations {
-        let mut locals = HashMap::new();
         let signature = &signatures[&declaration.name];
-        for (slot, parameter) in declaration.parameters.into_iter().enumerate() {
-            if locals
-                .insert(
-                    parameter.name.clone(),
-                    Local {
-                        slot,
-                        kind: signature.parameters[slot],
-                        mutable: false,
-                    },
-                )
-                .is_some()
-            {
-                return Err(SyntaxError {
-                    span: parameter.span,
-                    message: format!("duplicate parameter `{}`", parameter.name),
-                });
-            }
-        }
-
-        let returns = declaration.body.always_returns();
-        let mut instructions = Vec::new();
         let context = CompileContext {
             return_kind: Some(signature.result),
             ..context
         };
-        emit_block(declaration.body, &mut locals, &mut instructions, &context)?;
-        if !returns {
-            return Err(SyntaxError {
-                span: declaration.span,
-                message: format!(
-                    "function `{}` can finish without returning a value",
-                    declaration.name
-                ),
-            });
-        }
-
+        let instructions = emit_function_body(
+            &declaration.name,
+            &declaration.span,
+            &declaration.parameters,
+            &signature.parameters,
+            declaration.body,
+            &context,
+        )?;
         functions.push(Function {
             name: declaration.name,
             parameters: signature.parameters.clone(),
             result: signature.result,
+            instructions,
+        });
+    }
+
+    for method in traits.methods() {
+        let name = format!(
+            "{} + {}.{}",
+            structs.layouts[method.layout].name, method.interface, method.declaration.name,
+        );
+        let context = CompileContext {
+            return_kind: Some(method.signature.result),
+            receiver: method.signature.has_receiver.then_some(Receiver {
+                interface: method.interface,
+                layout: Some(method.layout),
+            }),
+            ..context
+        };
+        let instructions = emit_function_body(
+            &name,
+            &method.declaration.span,
+            &method.declaration.parameters,
+            &method.signature.parameters,
+            method.body.clone(),
+            &context,
+        )?;
+        let mut parameters = method.signature.parameters.clone();
+        if method.signature.has_receiver {
+            parameters.insert(0, Type::Struct(method.layout));
+        }
+        functions.push(Function {
+            name,
+            parameters,
+            result: method.signature.result,
             instructions,
         });
     }
@@ -159,6 +217,60 @@ fn emit_program(
         functions,
         structs: structs.layouts,
     })
+}
+
+fn emit_function_body(
+    name: &str,
+    span: &std::ops::Range<usize>,
+    parameters: &[Parameter],
+    kinds: &[Type],
+    body: Block,
+    context: &CompileContext<'_, '_>,
+) -> Result<Vec<Instruction>, SyntaxError> {
+    let mut locals = HashMap::new();
+
+    if let Some(layout) = context.receiver.and_then(|receiver| receiver.layout) {
+        locals.insert(
+            ".".into(),
+            Local {
+                slot: 0,
+                kind: Type::Struct(layout),
+                mutable: false,
+            },
+        );
+    }
+
+    for (parameter, &kind) in parameters.iter().zip(kinds) {
+        let slot = locals.len();
+        if locals
+            .insert(
+                parameter.name.clone(),
+                Local {
+                    slot,
+                    kind,
+                    mutable: false,
+                },
+            )
+            .is_some()
+        {
+            return Err(SyntaxError {
+                span: parameter.span.clone(),
+                message: format!("duplicate parameter `{}`", parameter.name),
+            });
+        }
+    }
+
+    let returns = body.always_returns();
+    let mut instructions = Vec::new();
+    emit_block(body, &mut locals, &mut instructions, context)?;
+    if !returns {
+        return Err(SyntaxError {
+            span: span.clone(),
+            message: format!("function `{name}` can finish without returning a value"),
+        });
+    }
+
+    Ok(instructions)
 }
 
 impl Block {
@@ -358,8 +470,139 @@ mod tests {
     }
 
     #[test]
+    fn checks_trait_contracts_and_rejects_ambiguous_calls() {
+        let cases = [
+            (
+                "T :: [ f(.) -> Int; ] A :: { n: Int } A + T []",
+                "missing required method `f` of trait `T`",
+            ),
+            (
+                "T :: [ f(.) -> Int; ] A :: { n: Int } A + T [ f(.) -> Bool { <- true; } ]",
+                "signature of `f` does not match trait `T`",
+            ),
+            (
+                "T :: [ f() -> Int; ] A :: { n: Int } A + T [ f(.) -> Int { <- .n; } ]",
+                "signature of `f` does not match trait `T`",
+            ),
+            (
+                "T :: [ f() -> Int { <- .n; } ]",
+                "receiver is only available inside an instance method",
+            ),
+            (
+                "T :: [ f() -> Int { <- 1; } ] A :: { n: Int } A + T [] a := A { n: 0 }; <- a.f();",
+                "type `A` has no instance method `f`",
+            ),
+            (
+                "T :: [ f(.) -> Int { <- 1; } ] A :: { n: Int } A + T [] <- A.f();",
+                "type `A` has no static method `f`",
+            ),
+            (
+                "T :: [ f(.) -> Int { <- .missing(); } ]",
+                "trait `T` has no method `missing`",
+            ),
+            (
+                "T :: [ f(.) -> Int { <- .n; } ]",
+                "trait defaults can only access fields and methods of their trait",
+            ),
+            (
+                "A :: { n: Int } T :: [] A + T [] A + T []",
+                "duplicate implementation of `T` for `A`",
+            ),
+            (
+                "A :: { n: Int } T :: [ armor: Int; ] U :: [ armor: Int; ] A + T [] A + U []",
+                "composed field `armor` conflicts on `A`",
+            ),
+            (
+                "A :: { machine: Int } T :: [] A + machine: T []",
+                "composition name `machine` conflicts on `A`",
+            ),
+            (
+                "A :: { n: Int } T :: [ armor: Int; ] A + machine: T [] <- A { n: 1 };",
+                "missing field `machine.armor` in `A`",
+            ),
+            (
+                "T :: [ f(.) -> Int { <- 1; } ] U :: [ f(.) -> Int { <- 2; } ]
+                 A :: { n: Int } A + T [] A + U [] a := A { n: 0 }; <- a.f();",
+                "ambiguous method `f` on `A`",
+            ),
+        ];
+
+        for (source, expected) in cases {
+            let errors = compile(source, None).unwrap_err();
+            assert_eq!(errors[0].message(), expected, "{source}");
+        }
+    }
+
+    #[test]
+    fn default_methods_dispatch_within_their_trait_and_honor_overrides() {
+        let source = "
+            A :: { n: Int }
+            a := A { n: 40 };
+            result := a.total(1);
+
+            T :: [
+                value(.) -> Int { <- 0; }
+                total(., extra: Int) -> Int { <- .value() + extra; }
+            ]
+            U :: [ value(.) -> Int { <- 1; } ]
+            A + T [ value(.) -> Int { <- .n + 1; } ]
+            A + U []
+            <- result;
+        ";
+        let program = compile(source, None).unwrap();
+
+        assert!(matches!(
+            Machine::new(program).execute().unwrap(),
+            Some(Value::Int(42))
+        ));
+    }
+
+    #[test]
+    fn static_methods_pass_only_explicit_arguments() {
+        let source = "
+            A :: { n: Int }
+            T :: [ f(n: Int) -> Int; ]
+            U :: [ f(.) -> Int; ]
+            A + T [ f(n: Int) -> Int { <- n + 2; } ]
+            A + U [ f(.) -> Int { <- .n; } ]
+            <- A.f(39) + A { n: 1 }.f();
+        ";
+        let program = compile(source, None).unwrap();
+
+        assert!(matches!(
+            Machine::new(program).execute().unwrap(),
+            Some(Value::Int(42))
+        ));
+    }
+
+    #[test]
+    fn named_compositions_support_static_calls_and_nested_value_fields() {
+        let source = "
+            Armor :: { rating: Int }
+            Monster :: { hp: Int }
+            Machine :: [ armor: Armor; rating() -> Int { <- 42; } ]
+            Monster + machine: Machine []
+            beast :~ Monster { hp: 100, machine.armor: Armor { rating: 0 } };
+            beast.machine.armor.rating = Monster.machine.rating();
+            <- beast.machine.armor.rating;
+        ";
+        let program = compile(source, None).unwrap();
+
+        assert!(matches!(
+            Machine::new(program).execute().unwrap(),
+            Some(Value::Int(42))
+        ));
+    }
+
+    #[test]
     fn language_conformance() {
         let cases = [
+            (
+                "traits",
+                include_str!("../../../examples/traits.on"),
+                "true\nfalse\n5\n10\n15\n20\n35\n",
+                None,
+            ),
             (
                 "structs",
                 include_str!("../../../examples/structs.on"),

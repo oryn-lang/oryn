@@ -17,23 +17,25 @@ and a modern (?) design. It’s still *very early*, but you can check
 ### An example
 
 ```text
+Living :: [
+    health: Int;
+
+    alive(.) -> Bool {
+        <- .health > 0;
+    }
+]
+
 Player :: {
     name: Str,
-    health: Int,
 }
 
-damage(player: Player, amount: Int) -> Player {
-    injured :~ player;
-    injured.health = injured.health - amount;
+Player + Living []
 
-    <- injured;
-}
+player :~ Player { name: "Alice", health: 100 };
+print(player.alive()); // true
 
-player := Player { name: "Alice", health: 100 };
-injured := damage(player, 20);
-
-print(player.health);  // 100
-print(injured.health); // 80
+player.health = player.health - 100;
+print(player.alive()); // false
 ```
 
 ## → Development

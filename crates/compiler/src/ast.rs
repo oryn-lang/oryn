@@ -3,7 +3,7 @@ use std::ops::Range;
 use chumsky::span::Spanned;
 
 /// An expression parsed from Oryn source.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum Expr {
     Int(i64),
     String(String),
@@ -30,6 +30,13 @@ pub enum Expr {
         base: Box<Spanned<Expr>>,
         name: String,
         span: Range<usize>,
+    },
+    Receiver,
+    MethodCall {
+        base: Box<Spanned<Expr>>,
+        name: String,
+        span: Range<usize>,
+        arguments: Vec<Spanned<Expr>>,
     },
     Chain {
         first: Box<Spanned<Expr>>,
@@ -71,6 +78,7 @@ pub enum Operator {
     Or,
 }
 
+#[derive(Clone)]
 pub(super) struct Binding {
     pub(super) name: String,
     pub(super) span: Range<usize>,
@@ -78,23 +86,27 @@ pub(super) struct Binding {
     pub(super) mutable: bool,
 }
 
+#[derive(Clone)]
 pub(super) struct Parameter {
     pub(super) name: String,
     pub(super) span: Range<usize>,
     pub(super) kind: TypeName,
 }
 
+#[derive(Clone)]
 pub(super) struct TypeName {
     pub(super) name: String,
     pub(super) span: Range<usize>,
 }
 
+#[derive(Clone)]
 pub(super) struct StructDecl {
     pub(super) name: String,
     pub(super) span: Range<usize>,
     pub(super) fields: Vec<Parameter>,
 }
 
+#[derive(Clone)]
 pub(super) struct FunctionDecl {
     pub(super) name: String,
     pub(super) span: Range<usize>,
@@ -103,6 +115,33 @@ pub(super) struct FunctionDecl {
     pub(super) body: Block,
 }
 
+#[derive(Clone)]
+pub(super) struct MethodDecl {
+    pub(super) name: String,
+    pub(super) span: Range<usize>,
+    pub(super) has_receiver: bool,
+    pub(super) parameters: Vec<Parameter>,
+    pub(super) result: TypeName,
+    pub(super) body: Option<Block>,
+}
+
+#[derive(Clone)]
+pub(super) struct TraitDecl {
+    pub(super) name: String,
+    pub(super) span: Range<usize>,
+    pub(super) fields: Vec<Parameter>,
+    pub(super) methods: Vec<MethodDecl>,
+}
+
+#[derive(Clone)]
+pub(super) struct TraitImpl {
+    pub(super) target: TypeName,
+    pub(super) alias: Option<TypeName>,
+    pub(super) interface: TypeName,
+    pub(super) methods: Vec<MethodDecl>,
+}
+
+#[derive(Clone)]
 pub(super) enum Statement {
     Bind(Binding),
     Assign {
@@ -113,6 +152,9 @@ pub(super) enum Statement {
     },
     Function(FunctionDecl),
     Struct(StructDecl),
+    Trait(TraitDecl),
+    TraitImpl(TraitImpl),
+    MethodCall(SpannedExpr),
     Call {
         name: String,
         span: Range<usize>,
@@ -129,6 +171,7 @@ pub(super) enum Statement {
     },
 }
 
+#[derive(Clone)]
 pub(super) struct Block {
     pub(super) statements: Vec<Statement>,
     pub(super) result: Option<SpannedExpr>,

@@ -5,6 +5,7 @@ mod error;
 mod lexer;
 mod parser;
 mod symbols;
+mod traits;
 mod types;
 
 pub use ast::{Expr, Operator};
