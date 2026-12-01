@@ -1,4 +1,6 @@
-use crate::{Instruction, MachineError, Value, ValueKind};
+use std::io::{self, Write};
+
+use crate::{Instruction, MachineError, NativeFunctions, Value, ValueKind};
 
 /// Holds a sequence of instructions for execution.
 pub struct Machine {
@@ -11,14 +13,24 @@ impl Machine {
         Self { instructions }
     }
 
-    /// Executes with a fresh operand stack. `Return` yields a value and `Halt` yields none.
+    /// Executes without native functions.
     pub fn execute(&self) -> Result<Option<Value>, MachineError> {
+        self.execute_with(&mut NativeFunctions::new(), &mut io::sink())
+    }
+
+    /// Executes with host callbacks and an output sink, returning the file's optional value.
+    pub fn execute_with(
+        &self,
+        natives: &mut NativeFunctions<'_>,
+        output: &mut dyn Write,
+    ) -> Result<Option<Value>, MachineError> {
         let mut stack = Vec::new();
         let mut locals = Vec::new();
         let mut next_instruction = 0;
 
         while let Some(instruction) = self.instructions.get(next_instruction) {
             next_instruction += 1;
+
             match instruction {
                 Instruction::PushInt(value) => stack.push(Value::Int(*value)),
                 Instruction::PushBool(value) => stack.push(Value::Bool(*value)),
@@ -114,6 +126,14 @@ impl Machine {
                         .ok_or(MachineError::InvalidLocalDrop(*count))?;
 
                     locals.truncate(remaining);
+                }
+                Instruction::CallNative { name, argc } => {
+                    let start = stack
+                        .len()
+                        .checked_sub(*argc)
+                        .ok_or(MachineError::StackUnderflow)?;
+                    natives.call(name, &stack[start..], output)?;
+                    stack.truncate(start);
                 }
                 Instruction::Return => {
                     let value = stack.pop().ok_or(MachineError::StackUnderflow)?;

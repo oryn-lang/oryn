@@ -1,3 +1,4 @@
 base := 40;
 factor := 3;
-<- base + 2 * factor;
+
+print(base + 2 * factor);

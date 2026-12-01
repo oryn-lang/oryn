@@ -8,7 +8,7 @@ use std::{
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 use oryn_compiler::compile;
-use oryn_machine::Machine;
+use oryn_machine::{Machine, NativeFunctions};
 
 #[derive(Parser)]
 struct Cli {
@@ -20,7 +20,7 @@ struct Cli {
 enum Command {
     #[command(about = "Compile an Oryn source file and print its bytecode")]
     Compile { file: PathBuf },
-    #[command(about = "Run an Oryn source file and print its result")]
+    #[command(about = "Run an Oryn source file")]
     Run { file: PathBuf },
 }
 
@@ -42,7 +42,8 @@ fn execute(command: &Command) -> Result<ExitCode> {
     let (Command::Compile { file } | Command::Run { file }) = command;
     let source = fs::read_to_string(file)?;
 
-    match compile(&source) {
+    let mut natives = NativeFunctions::with_defaults();
+    match compile(&source, Some(&natives)) {
         Ok(instructions) => {
             let mut stdout = io::stdout().lock();
 
@@ -53,9 +54,8 @@ fn execute(command: &Command) -> Result<ExitCode> {
                     }
                 }
                 Command::Run { .. } => {
-                    if let Some(result) = Machine::new(instructions).execute()? {
-                        writeln!(stdout, "{result}")?;
-                    }
+                    Machine::new(instructions).execute_with(&mut natives, &mut stdout)?;
+                    stdout.flush()?;
                 }
             }
 

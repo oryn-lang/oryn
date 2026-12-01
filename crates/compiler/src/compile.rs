@@ -5,7 +5,7 @@ use chumsky::{
     prelude::*,
 };
 use logos::Logos;
-use oryn_machine::Instruction;
+use oryn_machine::{Instruction, NativeFunctions};
 
 use crate::{error::SyntaxError, lexer::Token};
 
@@ -61,6 +61,11 @@ struct Binding {
 
 enum Statement {
     Bind(Binding),
+    Call {
+        name: String,
+        span: Range<usize>,
+        arguments: Vec<Expr>,
+    },
     If {
         condition: Expr,
         body: Block,
@@ -75,12 +80,16 @@ struct Block {
 
 type ParseError<'src> = extra::Err<Rich<'src, Token<'src>>>;
 
-/// Compiles a source file into bytecode.
-pub fn compile(source: &str) -> Result<Vec<Instruction>, Vec<SyntaxError>> {
+/// Compiles a source file into bytecode. Pass `None` to compile without native functions.
+pub fn compile(
+    source: &str,
+    natives: Option<&NativeFunctions<'_>>,
+) -> Result<Vec<Instruction>, Vec<SyntaxError>> {
     let program = parse_program(source)?;
     let returns = program.result.is_some();
     let mut instructions = Vec::new();
-    emit_block(program, &mut HashMap::new(), &mut instructions).map_err(|error| vec![error])?;
+    emit_block(program, &mut HashMap::new(), &mut instructions, natives)
+        .map_err(|error| vec![error])?;
 
     if !returns {
         instructions.push(Instruction::Halt);
@@ -93,6 +102,7 @@ fn emit_block(
     block: Block,
     locals: &mut HashMap<String, usize>,
     instructions: &mut Vec<Instruction>,
+    natives: Option<&NativeFunctions<'_>>,
 ) -> Result<(), SyntaxError> {
     for statement in block.statements {
         match statement {
@@ -109,6 +119,34 @@ fn emit_block(
                 locals.insert(binding.name, locals.len());
                 instructions.push(Instruction::BindLocal);
             }
+            Statement::Call {
+                name,
+                span,
+                arguments,
+            } => {
+                let Some(expected) = natives.and_then(|natives| natives.arity(&name)) else {
+                    return Err(SyntaxError {
+                        span,
+                        message: format!("unknown native function `{name}`"),
+                    });
+                };
+
+                let argc = arguments.len();
+                if argc != expected {
+                    return Err(SyntaxError {
+                        span,
+                        message: format!(
+                            "native function `{name}` expects {expected} arguments, found {argc}"
+                        ),
+                    });
+                }
+
+                for argument in arguments {
+                    emit(argument, locals, instructions)?;
+                }
+
+                instructions.push(Instruction::CallNative { name, argc });
+            }
             Statement::If {
                 condition,
                 body,
@@ -119,7 +157,7 @@ fn emit_block(
                 let false_jump = instructions.len();
                 instructions.push(Instruction::JumpIfFalse(0));
 
-                emit_scoped_block(body, locals, instructions)?;
+                emit_scoped_block(body, locals, instructions, natives)?;
 
                 if let Some(els) = els {
                     let end_jump = instructions.len();
@@ -127,7 +165,7 @@ fn emit_block(
 
                     instructions[false_jump] = Instruction::JumpIfFalse(instructions.len());
 
-                    emit_scoped_block(els, locals, instructions)?;
+                    emit_scoped_block(els, locals, instructions, natives)?;
                     instructions[end_jump] = Instruction::Jump(instructions.len());
                 } else {
                     instructions[false_jump] = Instruction::JumpIfFalse(instructions.len());
@@ -191,11 +229,12 @@ fn emit_scoped_block(
     block: Block,
     locals: &HashMap<String, usize>,
     instructions: &mut Vec<Instruction>,
+    natives: Option<&NativeFunctions<'_>>,
 ) -> Result<(), SyntaxError> {
     let mut block_locals = locals.clone();
     let returns = block.result.is_some();
 
-    emit_block(block, &mut block_locals, instructions)?;
+    emit_block(block, &mut block_locals, instructions, natives)?;
 
     let new_locals = block_locals.len() - locals.len();
     if !returns && new_locals > 0 {
@@ -243,6 +282,20 @@ where
                     initializer,
                 })
             });
+        let arguments = expr
+            .clone()
+            .separated_by(just(Token::Comma))
+            .collect()
+            .delimited_by(just(Token::LeftParen), just(Token::RightParen));
+        let call = name()
+            .then(arguments)
+            .then_ignore(just(Token::Semicolon))
+            .map(|((name, span), arguments)| Statement::Call {
+                name,
+                span,
+                arguments,
+            });
+
         let braced_block = block.delimited_by(just(Token::LeftBrace), just(Token::RightBrace));
         let conditional = just(Token::If)
             .ignore_then(expr.clone())
@@ -258,6 +311,7 @@ where
             .then_ignore(just(Token::Semicolon));
 
         binding
+            .or(call)
             .or(conditional)
             .repeated()
             .collect()

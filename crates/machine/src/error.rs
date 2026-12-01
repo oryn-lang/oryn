@@ -3,6 +3,12 @@ use thiserror::Error;
 use crate::ValueKind;
 
 #[derive(Debug, Error)]
+pub enum NativeSetupError {
+    #[error("native function `{0}` is already registered")]
+    DuplicateNativeFunction(String),
+}
+
+#[derive(Debug, Error)]
 pub enum MachineError {
     #[error("operand stack underflow")]
     StackUnderflow,
@@ -21,6 +27,19 @@ pub enum MachineError {
     },
     #[error("division by zero")]
     DivisionByZero,
+    #[error("unknown native function `{0}`")]
+    UnknownNativeFunction(String),
+    #[error("native function `{name}` expects {expected} arguments, found {actual}")]
+    NativeArity {
+        name: String,
+        expected: usize,
+        actual: usize,
+    },
+    #[error("native function `{name}` failed: {source}")]
+    NativeCallFailed {
+        name: String,
+        source: Box<dyn std::error::Error + Send + Sync>,
+    },
     #[error("execution reached the end of the bytecode without a return or halt instruction")]
     MissingReturn,
 }

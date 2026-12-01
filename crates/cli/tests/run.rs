@@ -27,7 +27,7 @@ fn run_resolves_immutable_local_bindings() {
 }
 
 #[test]
-fn run_prints_the_result_of_an_arithmetic_expression() {
+fn run_prints_only_explicit_output() {
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/arithmetic.on");
 
     cargo_bin_cmd!("oryn")

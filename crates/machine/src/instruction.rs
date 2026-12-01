@@ -16,6 +16,7 @@ pub enum Instruction {
     Jump(usize),
     JumpIfFalse(usize),
     DropLocals(usize),
+    CallNative { name: String, argc: usize },
     Return,
     Halt,
 }

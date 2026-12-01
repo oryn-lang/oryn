@@ -30,6 +30,8 @@ pub(crate) enum Token<'src> {
     Bind,
     #[token(";")]
     Semicolon,
+    #[token(",")]
+    Comma,
     #[token("+")]
     Plus,
     #[token("-")]
@@ -66,6 +68,7 @@ impl Display for Token<'_> {
             Self::Return => f.write_str("<-"),
             Self::Bind => f.write_str(":="),
             Self::Semicolon => f.write_str(";"),
+            Self::Comma => f.write_str(","),
             Self::Plus => f.write_str("+"),
             Self::Minus => f.write_str("-"),
             Self::Star => f.write_str("*"),

@@ -6,7 +6,7 @@ Use `name := expression;` to give a value a name.
 {{#include ../../crates/cli/tests/fixtures/locals.on}}
 ```
 
-This file evaluates to `46`.
+This file prints `46`.
 
 A binding is available after its initializer, so an initializer can refer to
 earlier bindings. Referencing an undefined name or declaring the same name
