@@ -6,7 +6,8 @@ use std::{
 use gc_arena::{Arena, Gc, Mutation, Rootable};
 
 use crate::{
-    Instruction, MachineError, NativeFunctions, Program, Value, ValueKind, value::RuntimeValue,
+    Instruction, IntComparisonOp, IntOperand, MachineError, NativeFunctions, Program, Value,
+    ValueKind, value::RuntimeValue,
 };
 
 mod frame;
@@ -91,12 +92,7 @@ impl Machine {
                     locals.push(pop_value(stack, stack_base)?);
                 }
                 Instruction::LoadLocal(slot) => {
-                    let value = locals_base
-                        .checked_add(*slot)
-                        .and_then(|index| locals.get(index))
-                        .ok_or(MachineError::InvalidLocalSlot(*slot))?;
-
-                    stack.push(*value);
+                    stack.push(load_local(locals, locals_base, *slot)?);
                 }
                 Instruction::AddInt => {
                     let (left, right) = pop_int_operands(stack, stack_base)?;
@@ -205,6 +201,26 @@ impl Machine {
                         *next_instruction = *target;
                     }
                 }
+                Instruction::JumpIfCompareFalse { comparison, target } => {
+                    let left = read_int_operand(&comparison.left, locals, locals_base)?;
+                    let right = read_int_operand(&comparison.right, locals, locals_base)?;
+                    let condition = match comparison.op {
+                        IntComparisonOp::Gt => left > right,
+                        IntComparisonOp::Ge => left >= right,
+                        IntComparisonOp::Lt => left < right,
+                        IntComparisonOp::Le => left <= right,
+                        IntComparisonOp::Eq => left == right,
+                        IntComparisonOp::Ne => left != right,
+                    };
+
+                    if !condition {
+                        if *target >= instructions.len() {
+                            return Err(MachineError::InvalidJumpTarget(*target));
+                        }
+
+                        *next_instruction = *target;
+                    }
+                }
                 Instruction::DropLocals(count) => {
                     let remaining = locals
                         .len()
@@ -248,6 +264,35 @@ impl Machine {
         }
 
         Ok(ControlFlow::Continue(()))
+    }
+}
+
+fn load_local<'gc>(
+    locals: &[RuntimeValue<'gc>],
+    locals_base: usize,
+    slot: usize,
+) -> Result<RuntimeValue<'gc>, MachineError> {
+    locals_base
+        .checked_add(slot)
+        .and_then(|index| locals.get(index))
+        .copied()
+        .ok_or(MachineError::InvalidLocalSlot(slot))
+}
+
+fn read_int_operand(
+    operand: &IntOperand,
+    locals: &[RuntimeValue<'_>],
+    locals_base: usize,
+) -> Result<i64, MachineError> {
+    match *operand {
+        IntOperand::Constant(value) => Ok(value),
+        IntOperand::Local(slot) => match load_local(locals, locals_base, slot)? {
+            RuntimeValue::Int(value) => Ok(value),
+            actual => Err(MachineError::TypeMismatch {
+                expected: ValueKind::Int,
+                actual: actual.kind(),
+            }),
+        },
     }
 }
 

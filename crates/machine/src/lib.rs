@@ -6,7 +6,7 @@ mod program;
 mod value;
 
 pub use error::{MachineError, NativeSetupError};
-pub use instruction::Instruction;
+pub use instruction::{Instruction, IntComparison, IntComparisonOp, IntOperand};
 pub use machine::Machine;
 pub use native::{NativeFunctions, NativeParameter};
 pub use program::{Function, Program};

@@ -139,7 +139,40 @@ impl Block {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use oryn_machine::{Machine, Value};
+    use oryn_machine::{IntComparison, IntComparisonOp, IntOperand, Machine, Value};
+
+    #[test]
+    fn fuses_branch_comparisons_and_preserves_comparison_values() {
+        let source = "f(n: Int) -> Bool { if n <= 1 { <- n <= 1; } <- false; } <- f(1);";
+        let program = compile(source, None).unwrap();
+        let instructions = &program.functions[0].instructions;
+
+        assert!(matches!(
+            &instructions[0],
+            Instruction::JumpIfCompareFalse { comparison, target: 5 }
+                if matches!(
+                    comparison.as_ref(),
+                    IntComparison {
+                        op: IntComparisonOp::Le,
+                        left: IntOperand::Local(0),
+                        right: IntOperand::Constant(1),
+                    }
+                )
+        ));
+        assert!(matches!(
+            &instructions[1..5],
+            [
+                Instruction::LoadLocal(0),
+                Instruction::PushInt(1),
+                Instruction::IntLe,
+                Instruction::Return
+            ]
+        ));
+        assert!(matches!(
+            Machine::new(program).execute(),
+            Ok(Some(Value::Bool(true)))
+        ));
+    }
 
     #[test]
     fn compiles_a_typed_forward_call() {

@@ -1,7 +1,10 @@
 use std::{collections::HashMap, ops::Range};
 
 use chumsky::span::SimpleSpan;
-use oryn_machine::{Instruction, NativeFunctions, NativeParameter, ValueKind};
+use oryn_machine::{
+    Instruction, IntComparison, IntComparisonOp, IntOperand, NativeFunctions, NativeParameter,
+    ValueKind,
+};
 
 use crate::{
     SyntaxError,
@@ -111,10 +114,7 @@ pub(super) fn emit_block(
                 body,
                 els,
             } => {
-                emit_expected(condition, ValueKind::Bool, locals, instructions, context)?;
-
-                let false_jump = instructions.len();
-                instructions.push(Instruction::JumpIfFalse(0));
+                let false_jump = emit_false_jump(condition, locals, instructions, context)?;
 
                 emit_scoped_block(body, locals, instructions, context)?;
 
@@ -122,12 +122,12 @@ pub(super) fn emit_block(
                     let end_jump = instructions.len();
                     instructions.push(Instruction::Jump(0));
 
-                    instructions[false_jump] = Instruction::JumpIfFalse(instructions.len());
+                    patch_false_jump(instructions, false_jump);
 
                     emit_scoped_block(els, locals, instructions, context)?;
                     instructions[end_jump] = Instruction::Jump(instructions.len());
                 } else {
-                    instructions[false_jump] = Instruction::JumpIfFalse(instructions.len());
+                    patch_false_jump(instructions, false_jump);
                 }
             }
         }
@@ -143,6 +143,95 @@ pub(super) fn emit_block(
     }
 
     Ok(())
+}
+
+fn emit_false_jump(
+    condition: SpannedExpr,
+    locals: &HashMap<String, Local>,
+    instructions: &mut Vec<Instruction>,
+    context: &CompileContext<'_, '_>,
+) -> Result<usize, SyntaxError> {
+    let jump = if let Some(comparison) = direct_comparison(&condition, locals)? {
+        Instruction::JumpIfCompareFalse {
+            comparison: Box::new(comparison),
+            target: 0,
+        }
+    } else {
+        emit_expected(condition, ValueKind::Bool, locals, instructions, context)?;
+        Instruction::JumpIfFalse(0)
+    };
+    let index = instructions.len();
+    instructions.push(jump);
+
+    Ok(index)
+}
+
+fn patch_false_jump(instructions: &mut [Instruction], index: usize) {
+    let destination = instructions.len();
+    match &mut instructions[index] {
+        Instruction::JumpIfFalse(target) | Instruction::JumpIfCompareFalse { target, .. } => {
+            *target = destination;
+        }
+        _ => unreachable!("expected a conditional jump"),
+    }
+}
+
+fn direct_comparison(
+    condition: &SpannedExpr,
+    locals: &HashMap<String, Local>,
+) -> Result<Option<IntComparison>, SyntaxError> {
+    let Expr::Chain { first, rest } = &condition.inner else {
+        return Ok(None);
+    };
+    let [(operator, second)] = rest.as_slice() else {
+        return Ok(None);
+    };
+    let op = match operator {
+        Operator::Gt => IntComparisonOp::Gt,
+        Operator::Ge => IntComparisonOp::Ge,
+        Operator::Lt => IntComparisonOp::Lt,
+        Operator::Le => IntComparisonOp::Le,
+        Operator::Eq => IntComparisonOp::Eq,
+        Operator::Ne => IntComparisonOp::Ne,
+        _ => return Ok(None),
+    };
+
+    let Some(left) = direct_int_operand(first, locals)? else {
+        return Ok(None);
+    };
+    let Some(right) = direct_int_operand(second, locals)? else {
+        return Ok(None);
+    };
+
+    Ok(Some(IntComparison { op, left, right }))
+}
+
+fn direct_int_operand(
+    expr: &SpannedExpr,
+    locals: &HashMap<String, Local>,
+) -> Result<Option<IntOperand>, SyntaxError> {
+    let operand = match &expr.inner {
+        Expr::Int(value) => IntOperand::Constant(*value),
+        Expr::Name { name, span } => {
+            let local = resolve_local(name, span, locals)?;
+            expect_type(ValueKind::Int, local.kind, expr.span)?;
+            IntOperand::Local(local.slot)
+        }
+        _ => return Ok(None),
+    };
+
+    Ok(Some(operand))
+}
+
+fn resolve_local(
+    name: &str,
+    span: &Range<usize>,
+    locals: &HashMap<String, Local>,
+) -> Result<Local, SyntaxError> {
+    locals.get(name).copied().ok_or_else(|| SyntaxError {
+        span: span.clone(),
+        message: format!("undefined name `{name}`"),
+    })
 }
 
 fn emit(
@@ -173,10 +262,7 @@ fn emit(
             ValueKind::Bool
         }
         Expr::Name { name, span } => {
-            let local = locals.get(&name).ok_or_else(|| SyntaxError {
-                span,
-                message: format!("undefined name `{name}`"),
-            })?;
+            let local = resolve_local(&name, &span, locals)?;
 
             instructions.push(Instruction::LoadLocal(local.slot));
             local.kind
