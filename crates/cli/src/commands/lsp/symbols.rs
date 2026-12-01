@@ -75,10 +75,9 @@ fn symbols(tokens: &[LexedToken<'_>], eof: usize) -> Vec<Symbol> {
         if scopes.len() == 1
             && let Some((open, close)) = function_bounds(tokens, index)
         {
-            let Some(result) = tokens.get(close + 2).and_then(|entry| type_name(&entry.0)) else {
+            let Some((result, body)) = type_name(tokens, close + 2) else {
                 continue;
             };
-            let body = close + 3;
             let scope = match tokens.get(body) {
                 Some((Token::LeftBrace, body_span)) => {
                     function_body = Some(body);
@@ -102,10 +101,7 @@ fn symbols(tokens: &[LexedToken<'_>], eof: usize) -> Vec<Symbol> {
                 ) {
                     continue;
                 }
-                let Some(kind) = tokens
-                    .get(parameter + 2)
-                    .and_then(|entry| type_name(&entry.0))
-                else {
+                let Some((kind, _)) = type_name(tokens, parameter + 2) else {
                     continue;
                 };
 
@@ -132,10 +128,14 @@ fn symbols(tokens: &[LexedToken<'_>], eof: usize) -> Vec<Symbol> {
             tokens.get(index + 1).map(|entry| &entry.0),
             Some(Token::Bind | Token::BindMut)
         ) {
-            let kind = tokens
-                .get(index + 2)
-                .and_then(|entry| inferred_type(&entry.0, &symbols, span.start, function))
-                .unwrap_or_else(|| "unknown".into());
+            let kind = if matches!(tokens.get(index + 2), Some((Token::Dollar, _))) {
+                type_name(tokens, index + 2).map(|(name, _)| name)
+            } else {
+                tokens
+                    .get(index + 2)
+                    .and_then(|entry| inferred_type(&entry.0, &symbols, span.start, function))
+            }
+            .unwrap_or_else(|| "unknown".into());
             let visible_from = tokens[index + 2..]
                 .iter()
                 .find(|(token, _)| {
@@ -166,12 +166,17 @@ fn symbols(tokens: &[LexedToken<'_>], eof: usize) -> Vec<Symbol> {
     symbols
 }
 
-fn type_name(token: &Token<'_>) -> Option<String> {
-    let Token::Identifier(name) = token else {
+fn type_name(tokens: &[LexedToken<'_>], index: usize) -> Option<(String, usize)> {
+    let (prefix, index) = if matches!(tokens.get(index), Some((Token::Dollar, _))) {
+        ("$", index + 1)
+    } else {
+        ("", index)
+    };
+    let (Token::Identifier(name), _) = tokens.get(index)? else {
         return None;
     };
 
-    Some((*name).to_owned())
+    Some((format!("{prefix}{name}"), index + 1))
 }
 
 fn builtin_type_name(kind: ValueKind) -> Option<&'static str> {
@@ -267,7 +272,7 @@ fn declaration_at<'a>(
         .or_else(|| {
             if matches!(
                 index.checked_sub(1).and_then(|index| tokens.get(index)),
-                Some((Token::Dot | Token::Colon | Token::Arrow, _))
+                Some((Token::Dot | Token::Colon | Token::Arrow | Token::Dollar, _))
             ) || matches!(
                 tokens.get(index + 1),
                 Some((Token::Colon | Token::DeclareType, _))

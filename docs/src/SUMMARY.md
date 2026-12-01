@@ -7,6 +7,7 @@
 - [Control flow](control-flow.md)
 - [Functions](functions.md)
 - [Structs](structs.md)
+- [Identity](identity.md)
 - [Traits](traits.md)
 - [Output](output.md)
 - [CLI](cli.md)

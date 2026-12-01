@@ -86,7 +86,7 @@ impl ExecutionState<'_> {
 
             Ok(None)
         } else {
-            Ok(Some(value.into_owned(layouts)))
+            Ok(Some(value.into_owned(layouts)?))
         }
     }
 }
@@ -94,7 +94,8 @@ impl ExecutionState<'_> {
 pub(super) fn check_type(expected: Type, actual: Type) -> Result<(), MachineError> {
     if expected != actual {
         return Err(match (expected, actual) {
-            (Type::Struct(expected), Type::Struct(actual)) => {
+            (Type::Struct(expected), Type::Struct(actual))
+            | (Type::ManagedStruct(expected), Type::ManagedStruct(actual)) => {
                 MachineError::StructTypeMismatch { expected, actual }
             }
             _ => MachineError::TypeMismatch {

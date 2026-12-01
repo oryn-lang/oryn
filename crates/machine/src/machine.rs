@@ -5,14 +5,14 @@ use std::{
     ops::ControlFlow,
 };
 
-use gc_arena::{Arena, Gc, Mutation, Rootable};
+use gc_arena::{Arena, Gc, Mutation, Rootable, barrier::unlock, lock::RefLock};
 
 use crate::{
     Instruction, IntArithmeticOp, IntComparisonOp, IntOperand, MachineError, NativeFunctions,
     Program, Value, ValueKind, value::RuntimeValue,
 };
 
-use crate::value::RuntimeStruct;
+use crate::value::{ManagedStruct, RuntimeStruct};
 use frame::{ExecutionState, argument_start, check_type, pop_value};
 
 const INSTRUCTIONS_PER_BATCH: usize = 64;
@@ -111,6 +111,10 @@ impl Machine {
                 Instruction::MakeStruct {
                     layout,
                     field_order,
+                }
+                | Instruction::MakeManagedStruct {
+                    layout,
+                    field_order,
                 } => {
                     let definition = self
                         .program
@@ -133,17 +137,28 @@ impl Machine {
                     }
 
                     stack.truncate(start);
-                    stack.push(RuntimeValue::Struct(Gc::new(
-                        gc,
-                        RuntimeStruct {
-                            layout: *layout,
-                            fields,
-                        },
-                    )));
+                    let record = if matches!(instruction, Instruction::MakeManagedStruct { .. }) {
+                        RuntimeValue::ManagedStruct(Gc::new(
+                            gc,
+                            ManagedStruct {
+                                layout: *layout,
+                                fields: RefLock::new(fields),
+                            },
+                        ))
+                    } else {
+                        RuntimeValue::Struct(Gc::new(
+                            gc,
+                            RuntimeStruct {
+                                layout: *layout,
+                                fields,
+                            },
+                        ))
+                    };
+                    stack.push(record);
                 }
                 Instruction::LoadField(slot) => {
                     let value = pop_value(stack, stack_base)?;
-                    let (_, field) = struct_field(value, *slot)?;
+                    let field = struct_field(value, *slot)?;
 
                     stack.push(field);
                 }
@@ -281,11 +296,11 @@ impl Machine {
                 Instruction::CallNative { name, argc } => {
                     let start = argument_start(stack.len(), stack_base, *argc)?;
 
-                    let args: Vec<_> = stack[start..]
+                    let args = stack[start..]
                         .iter()
                         .copied()
                         .map(|value| value.into_owned(&self.program.structs))
-                        .collect();
+                        .collect::<Result<Vec<_>, _>>()?;
                     natives.call(name, &args, output)?;
 
                     stack.truncate(start);
@@ -332,19 +347,19 @@ fn checked_arithmetic(op: IntArithmeticOp, left: i64, right: i64) -> Result<i64,
 fn struct_field<'gc>(
     value: RuntimeValue<'gc>,
     slot: usize,
-) -> Result<(Gc<'gc, RuntimeStruct<'gc>>, RuntimeValue<'gc>), MachineError> {
-    let RuntimeValue::Struct(record) = value else {
-        return Err(MachineError::TypeMismatch {
-            expected: ValueKind::Struct,
-            actual: value.kind(),
-        });
+) -> Result<RuntimeValue<'gc>, MachineError> {
+    let field = match value {
+        RuntimeValue::Struct(record) => record.fields.get(slot).copied(),
+        RuntimeValue::ManagedStruct(record) => record.fields.borrow().get(slot).copied(),
+        _ => {
+            return Err(MachineError::TypeMismatch {
+                expected: ValueKind::Struct,
+                actual: value.kind(),
+            });
+        }
     };
-    let field = record
-        .fields
-        .get(slot)
-        .ok_or(MachineError::InvalidFieldSlot(slot))?;
 
-    Ok((record, *field))
+    field.ok_or(MachineError::InvalidFieldSlot(slot))
 }
 
 fn replace_field<'gc>(
@@ -354,16 +369,24 @@ fn replace_field<'gc>(
     mut replacement: RuntimeValue<'gc>,
 ) -> Result<RuntimeValue<'gc>, MachineError> {
     let mut parents = Vec::with_capacity(path.len());
+    let root = value;
 
     for &slot in path {
-        let (record, field) = struct_field(value, slot)?;
-        parents.push((record, slot));
-        value = field;
+        parents.push((value, slot));
+        value = struct_field(value, slot)?;
     }
     check_type(value.value_type(), replacement.value_type())?;
 
-    // Rebuild the path from the leaf back to the local. Other values may share these records.
+    // Rebuild ordinary values until the update reaches a shared object or the local.
     for (record, slot) in parents.into_iter().rev() {
+        if let RuntimeValue::ManagedStruct(record) = record {
+            let record = Gc::write(gc, record);
+            unlock!(record, ManagedStruct, fields).borrow_mut()[slot] = replacement;
+            return Ok(root);
+        }
+        let RuntimeValue::Struct(record) = record else {
+            unreachable!("field traversal validated the parent");
+        };
         let mut fields = record.fields.clone();
         fields[slot] = replacement;
         replacement = RuntimeValue::Struct(Gc::new(

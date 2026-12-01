@@ -1,0 +1,16 @@
+Player :: {
+    name: Str,
+    health: Int,
+}
+
+damage(player: $Player, amount: Int) -> $Player {
+    player.health = player.health - amount;
+    <- player;
+}
+
+player := $Player { name: "Alice", health: 100 };
+alias := player;
+injured := damage(alias, 20);
+
+print(player.health);  // 80
+print(injured.health); // 80

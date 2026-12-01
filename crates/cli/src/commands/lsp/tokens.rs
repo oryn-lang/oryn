@@ -130,7 +130,7 @@ fn classify(
                     Kind::Property
                 }
             } else if matches!(next, Some(Token::DeclareType))
-                || matches!(previous, Some(Token::Arrow))
+                || matches!(previous, Some(Token::Arrow | Token::Dollar))
                 || (matches!(previous, Some(Token::Plus | Token::Colon))
                     && matches!(next, Some(Token::LeftBracket)))
                 || matches!(
@@ -187,6 +187,7 @@ fn classify(
         Token::Bang
         | Token::AndAnd
         | Token::OrOr
+        | Token::Dollar
         | Token::DeclareType
         | Token::Assign
         | Token::Plus

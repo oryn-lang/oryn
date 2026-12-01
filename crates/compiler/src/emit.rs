@@ -72,19 +72,14 @@ pub(super) fn emit_block(
                 value,
             } => {
                 let local = resolve_local(&name, &span, locals)?;
-                if !local.mutable {
-                    return Err(SyntaxError {
-                        span,
-                        message: format!("cannot assign to immutable binding `{name}`"),
-                    });
-                }
-
                 let mut kind = local.kind;
                 let mut path = Vec::with_capacity(fields.len());
+                let mut through_handle = false;
 
                 let mut fields = fields.into_iter();
                 while let Some((mut field, mut span)) = fields.next() {
-                    if let Type::Struct(layout) = kind
+                    through_handle |= matches!(kind, Type::ManagedStruct(_));
+                    if let Some(layout) = kind.struct_layout()
                         && context.traits.composition(layout, &field).is_some()
                     {
                         let (member, member_span) = fields.next().ok_or_else(|| SyntaxError {
@@ -97,6 +92,12 @@ pub(super) fn emit_block(
                     let (slot, field_kind) = resolve_field(kind, &field, span, context)?;
                     path.push(slot);
                     kind = field_kind;
+                }
+                if !local.mutable && !through_handle {
+                    return Err(SyntaxError {
+                        span,
+                        message: format!("cannot assign to immutable binding `{name}`"),
+                    });
                 }
 
                 emit_expected(value, kind, locals, instructions, context)?;
@@ -399,7 +400,12 @@ fn emit(
             instructions.push(Instruction::LoadLocal(local.slot));
             local.kind
         }
-        Expr::Struct { name, span, fields } => {
+        Expr::Struct {
+            name,
+            span,
+            fields,
+            managed,
+        } => {
             let index = context.structs.index(&name).ok_or_else(|| SyntaxError {
                 span: span.clone(),
                 message: format!("unknown struct `{name}`"),
@@ -439,11 +445,20 @@ fn emit(
                 });
             }
 
-            instructions.push(Instruction::MakeStruct {
-                layout: index,
-                field_order: field_order.into_boxed_slice(),
-            });
-            Type::Struct(index)
+            let field_order = field_order.into_boxed_slice();
+            if managed {
+                instructions.push(Instruction::MakeManagedStruct {
+                    layout: index,
+                    field_order,
+                });
+                Type::ManagedStruct(index)
+            } else {
+                instructions.push(Instruction::MakeStruct {
+                    layout: index,
+                    field_order,
+                });
+                Type::Struct(index)
+            }
         }
         Expr::Field { .. } => {
             let span = expr.span.into_range();
@@ -645,7 +660,7 @@ fn emit_member_base(
         }
         let mut base = emit_member_base(*base, allow_static, locals, instructions, context)?;
         if base.alias.is_none()
-            && let Type::Struct(layout) = base.kind
+            && let Some(layout) = base.kind.struct_layout()
             && context.traits.composition(layout, &name).is_some()
         {
             base.alias = Some(name);
@@ -720,7 +735,7 @@ fn resolve_field(
     span: Range<usize>,
     context: &CompileContext<'_, '_>,
 ) -> Result<(usize, Type), SyntaxError> {
-    let Type::Struct(index) = kind else {
+    let Some(index) = kind.struct_layout() else {
         return Err(SyntaxError {
             span,
             message: format!(

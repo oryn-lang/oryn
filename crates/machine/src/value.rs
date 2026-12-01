@@ -1,8 +1,8 @@
 use std::fmt::{self, Display, Formatter};
 
-use gc_arena::{Collect, Gc};
+use gc_arena::{Collect, Gc, lock::RefLock};
 
-use crate::{StructLayout, Type};
+use crate::{MachineError, StructLayout, Type};
 
 /// An owned value that can outlive a VM execution.
 #[derive(Debug, Clone)]
@@ -22,6 +22,7 @@ pub enum ValueKind {
     Bool,
     String,
     Struct,
+    ManagedStruct,
 }
 
 impl Display for ValueKind {
@@ -31,6 +32,7 @@ impl Display for ValueKind {
             Self::Bool => "boolean",
             Self::String => "string",
             Self::Struct => "struct",
+            Self::ManagedStruct => "managed struct",
         })
     }
 }
@@ -73,6 +75,7 @@ pub(crate) enum RuntimeValue<'gc> {
     Bool(bool),
     String(Gc<'gc, String>),
     Struct(Gc<'gc, RuntimeStruct<'gc>>),
+    ManagedStruct(Gc<'gc, ManagedStruct<'gc>>),
 }
 
 #[derive(Collect)]
@@ -80,6 +83,13 @@ pub(crate) enum RuntimeValue<'gc> {
 pub(crate) struct RuntimeStruct<'gc> {
     pub(crate) layout: usize,
     pub(crate) fields: Vec<RuntimeValue<'gc>>,
+}
+
+#[derive(Collect)]
+#[collect(no_drop)]
+pub(crate) struct ManagedStruct<'gc> {
+    pub(crate) layout: usize,
+    pub(crate) fields: RefLock<Vec<RuntimeValue<'gc>>>,
 }
 
 impl RuntimeValue<'_> {
@@ -93,11 +103,12 @@ impl RuntimeValue<'_> {
             Self::Bool(_) => Type::Bool,
             Self::String(_) => Type::String,
             Self::Struct(record) => Type::Struct(record.layout),
+            Self::ManagedStruct(record) => Type::ManagedStruct(record.layout),
         }
     }
 
-    pub(crate) fn into_owned(self, layouts: &[StructLayout]) -> Value {
-        match self {
+    pub(crate) fn into_owned(self, layouts: &[StructLayout]) -> Result<Value, MachineError> {
+        Ok(match self {
             Self::Int(value) => Value::Int(value),
             Self::Bool(value) => Value::Bool(value),
             Self::String(value) => Value::String((*value).clone()),
@@ -107,14 +118,15 @@ impl RuntimeValue<'_> {
                     .fields
                     .iter()
                     .zip(&record.fields)
-                    .map(|(field, value)| (field.name.clone(), value.into_owned(layouts)))
-                    .collect();
+                    .map(|(field, value)| Ok((field.name.clone(), value.into_owned(layouts)?)))
+                    .collect::<Result<_, MachineError>>()?;
 
                 Value::Struct {
                     name: layout.name.clone(),
                     fields,
                 }
             }
-        }
+            Self::ManagedStruct(_) => return Err(MachineError::ManagedValueEscape),
+        })
     }
 }

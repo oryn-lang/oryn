@@ -70,7 +70,20 @@ impl StructTypes {
 
     pub(super) fn resolve(&self, name: &TypeName) -> Result<Type, SyntaxError> {
         if let Some(index) = self.index(&name.name) {
-            return Ok(Type::Struct(index));
+            return Ok(if name.managed {
+                Type::ManagedStruct(index)
+            } else {
+                Type::Struct(index)
+            });
+        }
+        if name.managed {
+            return Err(SyntaxError {
+                span: name.span.clone(),
+                message: format!(
+                    "managed type `${}` requires a struct declaration",
+                    name.name
+                ),
+            });
         }
 
         let builtin = BUILTIN_TYPES
@@ -90,6 +103,7 @@ impl StructTypes {
     pub(super) fn name(&self, kind: Type) -> String {
         match kind {
             Type::Struct(index) => self.layouts[index].name.clone(),
+            Type::ManagedStruct(index) => format!("${}", self.layouts[index].name),
             _ => kind.kind().to_string(),
         }
     }

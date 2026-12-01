@@ -9,8 +9,10 @@ use `value.field` to read a field.
 {{#include ../../examples/structs.on}}
 ```
 
-Assign to a field through a mutable binding declared with `:~`. This also
-works for nested fields, as in `copy.leader.health = 60`.
+Assign to a field of a struct value through a mutable binding declared with
+`:~`. This also works for nested fields, as in `copy.leader.health = 60`.
+[Managed handles](managed-identity.md) also allow writes through an immutable
+binding.
 
 Structs are values. Copying a struct or passing it to a function gives you an
 independent value. The example prints `100` and `80` for the original and

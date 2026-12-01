@@ -162,10 +162,10 @@ where
                     methods,
                 })
             });
-        let trait_implementation = type_name()
+        let trait_implementation = plain_type_name()
             .then_ignore(just(Token::Plus))
-            .then(type_name().then_ignore(just(Token::Colon)).or_not())
-            .then(type_name())
+            .then(plain_type_name().then_ignore(just(Token::Colon)).or_not())
+            .then(plain_type_name())
             .then(methods)
             .map(|(((target, alias), interface), methods)| {
                 Statement::TraitImpl(TraitImpl {
@@ -247,7 +247,25 @@ fn type_name<'src, I>() -> impl Parser<'src, I, TypeName, ParseError<'src>> + Cl
 where
     I: ValueInput<'src, Token = Token<'src>, Span = SimpleSpan>,
 {
-    name().map(|(name, span)| TypeName { name, span })
+    just(Token::Dollar)
+        .or_not()
+        .then(name())
+        .map(|(prefix, (name, span))| TypeName {
+            name,
+            span,
+            managed: prefix.is_some(),
+        })
+}
+
+fn plain_type_name<'src, I>() -> impl Parser<'src, I, TypeName, ParseError<'src>> + Clone
+where
+    I: ValueInput<'src, Token = Token<'src>, Span = SimpleSpan>,
+{
+    name().map(|(name, span)| TypeName {
+        name,
+        span,
+        managed: false,
+    })
 }
 
 fn arguments<'src, I>(
@@ -310,9 +328,14 @@ where
             .allow_trailing()
             .collect()
             .delimited_by(just(Token::LeftBrace), just(Token::RightBrace));
-        let structure = name()
-            .then(fields)
-            .map(|((name, span), fields)| Expr::Struct { name, span, fields });
+        let structure = just(Token::Dollar).or_not().then(name()).then(fields).map(
+            |((prefix, (name, span)), fields)| Expr::Struct {
+                name,
+                span,
+                fields,
+                managed: prefix.is_some(),
+            },
+        );
         let member = just(Token::Dot)
             .ignore_then(name())
             .then(arguments(expr.clone()).or_not())

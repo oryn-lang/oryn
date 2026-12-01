@@ -17,6 +17,10 @@ pub enum Instruction {
         /// Maps declared field slots to the corresponding stack argument offsets.
         field_order: Box<[usize]>,
     },
+    MakeManagedStruct {
+        layout: usize,
+        field_order: Box<[usize]>,
+    },
     LoadField(usize),
     AddInt,
     SubInt,

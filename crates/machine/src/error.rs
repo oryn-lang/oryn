@@ -22,6 +22,8 @@ pub enum MachineError {
     InvalidStructFields(usize),
     #[error("expected struct layout {expected}, found layout {actual}")]
     StructTypeMismatch { expected: usize, actual: usize },
+    #[error("managed objects cannot cross the host boundary")]
+    ManagedValueEscape,
     #[error("cannot drop {0} locals")]
     InvalidLocalDrop(usize),
     #[error("invalid jump target {0}")]

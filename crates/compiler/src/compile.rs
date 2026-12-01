@@ -595,8 +595,63 @@ mod tests {
     }
 
     #[test]
+    fn distinguishes_managed_handles_from_values_and_checks_rebinding() {
+        let cases = [
+            (
+                "A :: { n: Int } f(a: $A) -> Int { <- a.n; } <- f(A { n: 1 });",
+                "expected $A, found A",
+            ),
+            (
+                "A :: { n: Int } f(a: A) -> Int { <- a.n; } <- f($A { n: 1 });",
+                "expected A, found $A",
+            ),
+            (
+                "A :: { n: Int } a := $A { n: 1 }; a = $A { n: 2 };",
+                "cannot assign to immutable binding `a`",
+            ),
+            (
+                "A :: { n: Int } B :: { a: $A } b := B { a: $A { n: 1 } }; b.a = $A { n: 2 };",
+                "cannot assign to immutable binding `b`",
+            ),
+        ];
+
+        for (source, expected) in cases {
+            let errors = compile(source, None).unwrap_err();
+            assert_eq!(errors[0].message(), expected, "{source}");
+        }
+    }
+
+    #[test]
+    fn updates_through_handles_nested_inside_values() {
+        let source = "
+            Stats :: { health: Int }
+            Player :: { stats: Stats }
+            Party :: { leader: $Player }
+            player := $Player { stats: Stats { health: 1 } };
+            party := Party { leader: player };
+            old_stats := player.stats;
+            party.leader.stats.health = 40;
+            other :~ player;
+            other = $Player { stats: Stats { health: 1 } };
+            <- player.stats.health + old_stats.health + other.stats.health;
+        ";
+        let program = compile(source, None).unwrap();
+
+        assert!(matches!(
+            Machine::new(program).execute().unwrap(),
+            Some(Value::Int(42))
+        ));
+    }
+
+    #[test]
     fn language_conformance() {
         let cases = [
+            (
+                "identity",
+                include_str!("../../../examples/identity.on"),
+                "80\n80\n",
+                None,
+            ),
             (
                 "traits",
                 include_str!("../../../examples/traits.on"),

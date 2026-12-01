@@ -24,6 +24,7 @@ pub enum Expr {
     Struct {
         name: String,
         span: Range<usize>,
+        managed: bool,
         fields: Vec<(String, Range<usize>, Spanned<Expr>)>,
     },
     Field {
@@ -97,6 +98,7 @@ pub(super) struct Parameter {
 pub(super) struct TypeName {
     pub(super) name: String,
     pub(super) span: Range<usize>,
+    pub(super) managed: bool,
 }
 
 #[derive(Clone)]

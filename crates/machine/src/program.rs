@@ -32,6 +32,7 @@ pub enum Type {
     Bool,
     String,
     Struct(usize),
+    ManagedStruct(usize),
 }
 
 impl Type {
@@ -41,6 +42,14 @@ impl Type {
             Self::Bool => ValueKind::Bool,
             Self::String => ValueKind::String,
             Self::Struct(_) => ValueKind::Struct,
+            Self::ManagedStruct(_) => ValueKind::ManagedStruct,
+        }
+    }
+
+    pub fn struct_layout(self) -> Option<usize> {
+        match self {
+            Self::Struct(layout) | Self::ManagedStruct(layout) => Some(layout),
+            _ => None,
         }
     }
 }

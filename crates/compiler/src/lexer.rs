@@ -30,6 +30,8 @@ pub enum Token<'src> {
     If,
     #[token(".")]
     Dot,
+    #[token("$")]
+    Dollar,
     #[token("while")]
     While,
     #[token("else")]
@@ -128,6 +130,7 @@ impl Display for Token<'_> {
             Self::Identifier(name) => f.write_str(name),
             Self::If => f.write_str("if"),
             Self::Dot => f.write_str("."),
+            Self::Dollar => f.write_str("$"),
             Self::While => f.write_str("while"),
             Self::Else => f.write_str("else"),
             Self::LeftBrace => f.write_str("{"),

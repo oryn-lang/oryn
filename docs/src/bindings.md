@@ -32,4 +32,6 @@ print(score);
 ```
 
 This file prints `40`. A block can assign to a mutable binding in an
-enclosing scope. Function parameters are immutable.
+enclosing scope. Function parameters are immutable bindings. A parameter
+holding a [managed handle](managed-identity.md) can still update the object it
+refers to.
