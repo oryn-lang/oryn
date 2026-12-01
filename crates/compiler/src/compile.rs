@@ -139,7 +139,35 @@ impl Block {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use oryn_machine::{IntComparison, IntComparisonOp, IntOperand, Machine, Value};
+    use oryn_machine::{
+        IntArithmetic, IntArithmeticOp, IntComparison, IntComparisonOp, IntOperand, Machine, Value,
+    };
+
+    #[test]
+    fn emits_direct_integer_arithmetic_in_source_operand_order() {
+        let program = compile("n := 3; <- 20 - n;", None).unwrap();
+
+        assert!(matches!(
+            program.entry.as_slice(),
+            [
+                Instruction::PushInt(3),
+                Instruction::BindLocal,
+                Instruction::IntArithmetic(arithmetic),
+                Instruction::Return,
+            ] if matches!(
+                arithmetic.as_ref(),
+                IntArithmetic {
+                    op: IntArithmeticOp::Sub,
+                    left: IntOperand::Constant(20),
+                    right: IntOperand::Local(0),
+                }
+            )
+        ));
+        assert!(matches!(
+            Machine::new(program).execute(),
+            Ok(Some(Value::Int(17)))
+        ));
+    }
 
     #[test]
     fn fuses_branch_comparisons_and_preserves_comparison_values() {

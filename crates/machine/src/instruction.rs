@@ -10,6 +10,7 @@ pub enum Instruction {
     SubInt,
     MulInt,
     DivInt,
+    IntArithmetic(Box<IntArithmetic>),
     IntGt,
     IntGe,
     IntLt,
@@ -24,9 +25,7 @@ pub enum Instruction {
     },
     Jump(usize),
     JumpIfFalse(usize),
-    /// Compares integer operands directly and branches without using the operand stack.
     JumpIfCompareFalse {
-        // Keep the two operands out of the instruction enum's inline storage.
         comparison: Box<IntComparison>,
         target: usize,
     },
@@ -42,6 +41,21 @@ pub enum Instruction {
     Pop,
     Return,
     Halt,
+}
+
+#[derive(Debug)]
+pub struct IntArithmetic {
+    pub op: IntArithmeticOp,
+    pub left: IntOperand,
+    pub right: IntOperand,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum IntArithmeticOp {
+    Add,
+    Sub,
+    Mul,
+    Div,
 }
 
 #[derive(Debug)]

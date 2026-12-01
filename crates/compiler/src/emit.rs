@@ -2,8 +2,8 @@ use std::{collections::HashMap, ops::Range};
 
 use chumsky::span::SimpleSpan;
 use oryn_machine::{
-    Instruction, IntComparison, IntComparisonOp, IntOperand, NativeFunctions, NativeParameter,
-    ValueKind,
+    Instruction, IntArithmetic, IntArithmeticOp, IntComparison, IntComparisonOp, IntOperand,
+    NativeFunctions, NativeParameter, ValueKind,
 };
 
 use crate::{
@@ -196,14 +196,49 @@ fn direct_comparison(
         _ => return Ok(None),
     };
 
+    Ok(
+        direct_int_operands(first, second, locals)?.map(|(left, right)| IntComparison {
+            op,
+            left,
+            right,
+        }),
+    )
+}
+
+fn direct_arithmetic(
+    first: &SpannedExpr,
+    rest: &[(Operator, SpannedExpr)],
+    locals: &HashMap<String, Local>,
+) -> Result<Option<IntArithmetic>, SyntaxError> {
+    let [(operator, second)] = rest else {
+        return Ok(None);
+    };
+    let op = match operator {
+        Operator::Add => IntArithmeticOp::Add,
+        Operator::Sub => IntArithmeticOp::Sub,
+        Operator::Mul => IntArithmeticOp::Mul,
+        Operator::Div => IntArithmeticOp::Div,
+        _ => return Ok(None),
+    };
+
+    Ok(
+        direct_int_operands(first, second, locals)?.map(|(left, right)| IntArithmetic {
+            op,
+            left,
+            right,
+        }),
+    )
+}
+
+fn direct_int_operands(
+    first: &SpannedExpr,
+    second: &SpannedExpr,
+    locals: &HashMap<String, Local>,
+) -> Result<Option<(IntOperand, IntOperand)>, SyntaxError> {
     let Some(left) = direct_int_operand(first, locals)? else {
         return Ok(None);
     };
-    let Some(right) = direct_int_operand(second, locals)? else {
-        return Ok(None);
-    };
-
-    Ok(Some(IntComparison { op, left, right }))
+    Ok(direct_int_operand(second, locals)?.map(|right| (left, right)))
 }
 
 fn direct_int_operand(
@@ -296,6 +331,11 @@ fn emit(
             signature.result
         }
         Expr::Chain { first, rest } => {
+            if let Some(arithmetic) = direct_arithmetic(&first, &rest, locals)? {
+                instructions.push(Instruction::IntArithmetic(Box::new(arithmetic)));
+                return Ok(ValueKind::Int);
+            }
+
             let mut left_span = first.span;
             let mut kind = emit(*first, locals, instructions, context)?;
 

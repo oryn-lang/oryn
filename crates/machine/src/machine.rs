@@ -6,8 +6,8 @@ use std::{
 use gc_arena::{Arena, Gc, Mutation, Rootable};
 
 use crate::{
-    Instruction, IntComparisonOp, IntOperand, MachineError, NativeFunctions, Program, Value,
-    ValueKind, value::RuntimeValue,
+    Instruction, IntArithmeticOp, IntComparisonOp, IntOperand, MachineError, NativeFunctions,
+    Program, Value, ValueKind, value::RuntimeValue,
 };
 
 mod frame;
@@ -96,40 +96,35 @@ impl Machine {
                 }
                 Instruction::AddInt => {
                     let (left, right) = pop_int_operands(stack, stack_base)?;
-                    let sum = left
-                        .checked_add(right)
-                        .ok_or(MachineError::IntegerOverflow)?;
+                    let sum = checked_arithmetic(IntArithmeticOp::Add, left, right)?;
 
                     stack.push(RuntimeValue::Int(sum));
                 }
                 Instruction::SubInt => {
                     let (left, right) = pop_int_operands(stack, stack_base)?;
-                    let difference = left
-                        .checked_sub(right)
-                        .ok_or(MachineError::IntegerOverflow)?;
+                    let difference = checked_arithmetic(IntArithmeticOp::Sub, left, right)?;
 
                     stack.push(RuntimeValue::Int(difference));
                 }
                 Instruction::MulInt => {
                     let (left, right) = pop_int_operands(stack, stack_base)?;
-                    let product = left
-                        .checked_mul(right)
-                        .ok_or(MachineError::IntegerOverflow)?;
+                    let product = checked_arithmetic(IntArithmeticOp::Mul, left, right)?;
 
                     stack.push(RuntimeValue::Int(product));
                 }
                 Instruction::DivInt => {
                     let (left, right) = pop_int_operands(stack, stack_base)?;
 
-                    if right == 0 {
-                        return Err(MachineError::DivisionByZero);
-                    }
-
-                    let quotient = left
-                        .checked_div(right)
-                        .ok_or(MachineError::IntegerOverflow)?;
+                    let quotient = checked_arithmetic(IntArithmeticOp::Div, left, right)?;
 
                     stack.push(RuntimeValue::Int(quotient));
+                }
+                Instruction::IntArithmetic(arithmetic) => {
+                    let left = read_int_operand(&arithmetic.left, locals, locals_base)?;
+                    let right = read_int_operand(&arithmetic.right, locals, locals_base)?;
+                    let result = checked_arithmetic(arithmetic.op, left, right)?;
+
+                    stack.push(RuntimeValue::Int(result));
                 }
                 Instruction::IntGt => {
                     let (left, right) = pop_int_operands(stack, stack_base)?;
@@ -265,6 +260,18 @@ impl Machine {
 
         Ok(ControlFlow::Continue(()))
     }
+}
+
+fn checked_arithmetic(op: IntArithmeticOp, left: i64, right: i64) -> Result<i64, MachineError> {
+    let result = match op {
+        IntArithmeticOp::Add => left.checked_add(right),
+        IntArithmeticOp::Sub => left.checked_sub(right),
+        IntArithmeticOp::Mul => left.checked_mul(right),
+        IntArithmeticOp::Div if right == 0 => return Err(MachineError::DivisionByZero),
+        IntArithmeticOp::Div => left.checked_div(right),
+    };
+
+    result.ok_or(MachineError::IntegerOverflow)
 }
 
 fn load_local<'gc>(
