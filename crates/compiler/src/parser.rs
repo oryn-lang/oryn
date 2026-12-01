@@ -15,6 +15,13 @@ use crate::{
 
 type ParseError<'src> = extra::Err<Rich<'src, Token<'src>>>;
 
+/// Source spellings of the built-in value types.
+pub const BUILTIN_TYPES: &[(&str, ValueKind)] = &[
+    ("Int", ValueKind::Int),
+    ("Bool", ValueKind::Bool),
+    ("Str", ValueKind::String),
+];
+
 pub(super) fn parse_program(source: &str) -> Result<Block, Vec<SyntaxError>> {
     let tokens = Token::lexer(source).spanned().map(|(token, span)| {
         let token = token.unwrap_or_else(|_| Token::Invalid(&source[span.clone()]));
@@ -138,11 +145,11 @@ fn type_name<'src, I>() -> impl Parser<'src, I, ValueKind, ParseError<'src>> + C
 where
     I: ValueInput<'src, Token = Token<'src>, Span = SimpleSpan>,
 {
-    name().try_map(|(name, _), span| match name.as_str() {
-        "Int" => Ok(ValueKind::Int),
-        "Bool" => Ok(ValueKind::Bool),
-        "Str" => Ok(ValueKind::String),
-        _ => Err(Rich::custom(span, format!("unknown type `{name}`"))),
+    name().try_map(|(name, _), span| {
+        BUILTIN_TYPES
+            .iter()
+            .find_map(|&(spelling, kind)| (spelling == name).then_some(kind))
+            .ok_or_else(|| Rich::custom(span, format!("unknown type `{name}`")))
     })
 }
 

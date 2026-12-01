@@ -1,3 +1,5 @@
+mod frame;
+
 use std::{
     io::{self, Write},
     ops::ControlFlow,
@@ -9,8 +11,6 @@ use crate::{
     Instruction, IntArithmeticOp, IntComparisonOp, IntOperand, MachineError, NativeFunctions,
     Program, Value, ValueKind, value::RuntimeValue,
 };
-
-mod frame;
 
 use frame::{ExecutionState, argument_start, check_type, pop_value};
 

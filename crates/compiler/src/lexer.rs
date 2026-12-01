@@ -1,11 +1,14 @@
-use std::fmt::{self, Display, Formatter};
+use std::{
+    fmt::{self, Display, Formatter},
+    ops::Range,
+};
 
 use logos::Logos;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Logos)]
 #[logos(skip r"\p{White_Space}+")]
 #[logos(skip(r"//[^\r\n]*", allow_greedy = true))]
-pub(crate) enum Token<'src> {
+pub enum Token<'src> {
     #[regex("0|[1-9][0-9]*")]
     Int(&'src str),
     #[regex(r#""[^"\\\r\n\x0B\x0C\u{0085}\u{2028}\u{2029}]*""#)]
@@ -73,6 +76,27 @@ pub(crate) enum Token<'src> {
     #[token(")")]
     RightParen,
     Invalid(&'src str),
+}
+
+pub fn lex(source: &str) -> impl Iterator<Item = (Token<'_>, Range<usize>)> {
+    Token::lexer(source).spanned().map(|(token, span)| {
+        let token = token.unwrap_or_else(|_| Token::Invalid(&source[span.clone()]));
+        (token, span)
+    })
+}
+
+impl Token<'static> {
+    /// Fixed syntax worth suggesting in editor completion.
+    pub const COMPLETABLE_SYNTAX: &[Self] = &[
+        Self::If,
+        Self::Else,
+        Self::While,
+        Self::True,
+        Self::False,
+        Self::Return,
+        Self::Bind,
+        Self::BindMut,
+    ];
 }
 
 impl Display for Token<'_> {

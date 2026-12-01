@@ -13,3 +13,5 @@ anyhow = "1.0.105"
 clap = { version = "4.6.10", features = ["derive"] }
 oryn-compiler = { path = "../compiler" }
 oryn-machine = { path = "../machine" }
+tokio = { version = "1.54.1", features = ["io-std", "macros", "rt-multi-thread"] }
+tower-lsp = "0.20.0"

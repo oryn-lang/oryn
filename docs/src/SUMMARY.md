@@ -7,3 +7,4 @@
 - [Control flow](control-flow.md)
 - [Functions](functions.md)
 - [Output](output.md)
+- [CLI](cli.md)

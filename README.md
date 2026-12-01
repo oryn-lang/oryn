@@ -55,3 +55,6 @@ Get that installed, and then:
 ```sh
 devenv shell # Activate the development environment.
 ```
+
+If you're using Neovim, check out [the plugin](https://github.com/oryn-lang/oryn.nvim).
+

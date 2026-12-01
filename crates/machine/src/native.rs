@@ -77,6 +77,13 @@ impl<'host> NativeFunctions<'host> {
             .map(|function| function.parameters.as_slice())
     }
 
+    /// Lists registered function names and parameter signatures in unspecified order.
+    pub fn signatures(&self) -> impl Iterator<Item = (&str, &[NativeParameter])> {
+        self.functions
+            .iter()
+            .map(|(name, function)| (name.as_str(), function.parameters.as_slice()))
+    }
+
     pub(crate) fn call(
         &mut self,
         name: &str,
