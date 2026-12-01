@@ -4,7 +4,7 @@ Declare a function at file scope with a name, typed parameters, and a
 return type. The available type names are `Int`, `Bool`, and `Str`.
 
 ```text
-{{#include ../../crates/cli/tests/fixtures/fibonacci.on}}
+{{#include ../../examples/fibonacci.on}}
 ```
 
 This file prints `832040`. Top-level statements run in source order, and

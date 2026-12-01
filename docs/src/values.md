@@ -23,9 +23,7 @@ and `//` inside a string is literal text. String literals cannot contain
 line breaks, and escape sequences are unsupported.
 
 ```text
-message := "hello, 世界";
-print(message);
-<- message;
+{{#include ../../examples/strings.on}}
 ```
 
 This file prints `hello, 世界` and returns the string to the host.

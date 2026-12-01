@@ -7,14 +7,10 @@
 or continues after the statement. The condition must be a boolean.
 
 ```text
-score := 42;
-if score > 40 {
-    <- 1;
-} else {
-    <- 0;
-}
+{{#include ../../examples/conditional.on}}
 ```
 
-This file returns `1`. A return inside a block exits the file. Bindings
-declared inside the block are visible only within that block and its nested
-blocks. A binding name must be distinct from any name already in scope.
+This file prints `Passed`. At file scope, a return inside a block exits the
+file. Bindings declared inside the block are visible only within that block
+and its nested blocks. A binding name must be distinct from any name already
+in scope.

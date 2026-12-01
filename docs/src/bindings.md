@@ -3,7 +3,7 @@
 Use `name := expression;` to give a value a name.
 
 ```text
-{{#include ../../crates/cli/tests/fixtures/locals.on}}
+{{#include ../../examples/locals.on}}
 ```
 
 This file prints `46`.

@@ -266,11 +266,95 @@ fn pop_int_operands(
 
 fn pop_bool(stack: &mut Vec<RuntimeValue<'_>>, stack_base: usize) -> Result<bool, MachineError> {
     let value = pop_value(stack, stack_base)?;
+
     match value {
         RuntimeValue::Bool(value) => Ok(value),
         actual => Err(MachineError::TypeMismatch {
             expected: ValueKind::Bool,
             actual: actual.kind(),
         }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Function;
+
+    #[test]
+    fn callee_cannot_consume_the_callers_stack_values() {
+        let machine = Machine::new(Program {
+            entry: vec![
+                Instruction::PushInt(42),
+                Instruction::Call {
+                    function: 0,
+                    argc: 0,
+                },
+                Instruction::Return,
+            ],
+            functions: vec![Function {
+                name: "invalid".into(),
+                parameters: vec![],
+                result: ValueKind::Int,
+                instructions: vec![Instruction::Return],
+            }],
+        });
+
+        assert!(matches!(
+            machine.execute(),
+            Err(MachineError::StackUnderflow)
+        ));
+    }
+
+    #[test]
+    fn collection_keeps_strings_in_suspended_frames_alive() {
+        let message = "still live";
+        let mut callee = Vec::new();
+
+        // Use the rest of the first batch without allocating or returning.
+        callee.extend((1..=INSTRUCTIONS_PER_BATCH - 3).map(Instruction::Jump));
+        callee.extend([Instruction::PushInt(0), Instruction::Return]);
+
+        let machine = Machine::new(Program {
+            entry: vec![
+                Instruction::PushString(message.into()),
+                Instruction::BindLocal,
+                Instruction::Call {
+                    function: 0,
+                    argc: 0,
+                },
+                Instruction::Pop,
+                Instruction::LoadLocal(0),
+                Instruction::Return,
+            ],
+            functions: vec![Function {
+                name: "callee".into(),
+                parameters: vec![],
+                result: ValueKind::Int,
+                instructions: callee,
+            }],
+        });
+        let mut arena = RuntimeArena::new(|_| ExecutionState::new());
+        let mut natives = NativeFunctions::new();
+        let mut output = io::sink();
+
+        arena.mutate_root(|gc, state| {
+            let batch = machine
+                .execute_batch(gc, state, &mut natives, &mut output)
+                .unwrap();
+
+            assert!(matches!(batch, ControlFlow::Continue(())));
+            assert_eq!(state.frames.len(), 2);
+            assert!(state.stack.is_empty());
+            assert!(state.frames[1].locals.is_empty());
+        });
+        arena.finish_cycle();
+        let result = arena
+            .mutate_root(|gc, state| machine.execute_batch(gc, state, &mut natives, &mut output))
+            .unwrap();
+
+        assert!(
+            matches!(result, ControlFlow::Break(Some(Value::String(value))) if value == message)
+        );
     }
 }

@@ -29,7 +29,7 @@ subtraction. Operators at the same precedence group from left to right,
 so `12 / 3 * 2` groups as `(12 / 3) * 2`. Parentheses can change the grouping.
 
 ```text
-{{#include ../../crates/cli/tests/fixtures/arithmetic.on}}
+{{#include ../../examples/arithmetic.on}}
 ```
 
 This file prints `8`. The term `7 / 2 * 4` groups as

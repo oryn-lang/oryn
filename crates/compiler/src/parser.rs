@@ -256,3 +256,49 @@ where
             .map(Expr::chain)
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn operands(expr: &SpannedExpr, expected: Operator) -> (&SpannedExpr, &SpannedExpr) {
+        let Expr::Chain { first, rest } = &expr.inner else {
+            panic!("expected {expected:?}, got {:?}", expr.inner);
+        };
+        let [(operator, right)] = rest.as_slice() else {
+            panic!("expected one operator, got {rest:?}");
+        };
+        assert_eq!(
+            std::mem::discriminant(operator),
+            std::mem::discriminant(&expected)
+        );
+
+        (first, right)
+    }
+
+    #[test]
+    fn parses_arithmetic_comparison_and_boolean_precedence() {
+        let program = parse_program("<- 1 + 2 * 3 < 8 && true || false;")
+            .unwrap_or_else(|errors| panic!("{errors:?}"));
+        let result = program.result.unwrap();
+        let (and, _) = operands(&result, Operator::Or);
+        let (comparison, _) = operands(and, Operator::And);
+        let (sum, _) = operands(comparison, Operator::Lt);
+        let (_, product) = operands(sum, Operator::Add);
+        let (left, right) = operands(product, Operator::Mul);
+        assert!(matches!(
+            (&left.inner, &right.inner),
+            (Expr::Int(2), Expr::Int(3))
+        ));
+    }
+
+    #[test]
+    fn rejects_chained_comparisons_at_the_second_operator() {
+        let source = "<- 1 < 2 < 3;";
+        let Err(errors) = parse_program(source) else {
+            panic!("chained comparisons should be rejected");
+        };
+
+        assert_eq!(errors[0].span(), 9..10);
+    }
+}

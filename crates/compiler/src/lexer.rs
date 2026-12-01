@@ -106,3 +106,24 @@ impl Display for Token<'_> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn distinguishes_return_and_less_than_and_tracks_unicode_byte_spans() {
+        let tokens: Vec<_> = Token::lexer("<- \"é//\" < 1;").spanned().collect();
+
+        assert_eq!(
+            tokens,
+            [
+                (Ok(Token::Return), 0..2),
+                (Ok(Token::String("\"é//\"")), 3..9),
+                (Ok(Token::LessThan), 10..11),
+                (Ok(Token::Int("1")), 12..13),
+                (Ok(Token::Semicolon), 13..14),
+            ],
+        );
+    }
+}

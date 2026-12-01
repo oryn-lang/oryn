@@ -1,0 +1,10 @@
+if false {
+    print(0);
+} else {
+    temporary := 7;
+    print(temporary);
+}
+
+temporary := 42;
+print(temporary);
+<- 99;

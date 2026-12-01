@@ -1,3 +1,4 @@
 message := "hello, 世界";
+
 print(message);
 <- message;

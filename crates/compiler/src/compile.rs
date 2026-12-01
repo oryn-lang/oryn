@@ -135,3 +135,101 @@ impl Block {
             })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use oryn_machine::{Machine, Value};
+
+    #[test]
+    fn compiles_a_typed_forward_call() {
+        let program = compile(
+            "answer := double(21); double(n: Int) -> Int { <- n * 2; } <- answer;",
+            None,
+        )
+        .unwrap_or_else(|errors| panic!("{errors:?}"));
+
+        assert!(matches!(
+            program.entry.as_slice(),
+            [
+                Instruction::PushInt(21),
+                Instruction::Call {
+                    function: 0,
+                    argc: 1
+                },
+                Instruction::BindLocal,
+                Instruction::LoadLocal(0),
+                Instruction::Return,
+            ]
+        ));
+        assert_eq!(program.functions.len(), 1);
+    }
+
+    #[test]
+    fn rejects_invalid_function_arguments_and_returns() {
+        let cases = [
+            (
+                "f(n: Int) -> Int { <- n; } <- f(false);",
+                "false",
+                "expected integer, found boolean",
+            ),
+            (
+                "f() -> Int { <- \"text\"; }",
+                "\"text\"",
+                "expected integer, found string",
+            ),
+            (
+                "f(n: Int) -> Int { if n > 0 { <- n; } }",
+                "f",
+                "function `f` can finish without returning a value",
+            ),
+        ];
+
+        for (source, span, message) in cases {
+            let errors = compile(source, None).unwrap_err();
+            assert_eq!(errors[0].message(), message, "{source}");
+            assert_eq!(&source[errors[0].span()], span, "{source}");
+        }
+    }
+
+    #[test]
+    fn language_conformance() {
+        let cases = [
+            (
+                "short-circuit",
+                include_str!("../../../tests/conformance/short-circuit.on"),
+                "false\ntrue\ntrue\ntrue\n",
+                None,
+            ),
+            (
+                "block-scope",
+                include_str!("../../../tests/conformance/block-scope.on"),
+                "7\n42\n",
+                Some(99),
+            ),
+            (
+                "recursion",
+                include_str!("../../../tests/conformance/recursion.on"),
+                "5\n",
+                None,
+            ),
+        ];
+
+        for (name, source, expected_output, expected_return) in cases {
+            let mut natives = NativeFunctions::with_defaults();
+            let program = compile(source, Some(&natives))
+                .unwrap_or_else(|errors| panic!("{name}: {errors:?}"));
+            let mut output = Vec::new();
+            let result = Machine::new(program)
+                .execute_with(&mut natives, &mut output)
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+
+            assert_eq!(output, expected_output.as_bytes(), "{name} output");
+            let returned = result.map(|value| match value {
+                Value::Int(value) => value,
+                actual => panic!("{name}: unexpected return value {actual:?}"),
+            });
+            assert_eq!(returned, expected_return, "{name} return value");
+        }
+    }
+}
