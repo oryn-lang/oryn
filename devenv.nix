@@ -1,5 +1,10 @@
 {pkgs, ...}: {
-  packages = [pkgs.just pkgs.mdbook];
+  packages = [
+    pkgs.hyperfine
+    pkgs.just
+    pkgs.lua5_5
+    pkgs.mdbook
+  ];
 
   languages = {
     rust = {
