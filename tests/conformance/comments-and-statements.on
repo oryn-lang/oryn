@@ -1,0 +1,7 @@
+// A comment before code.
+value :~ 20; // A trailing comment.
+value = value + 1;
+print(
+    value
+);
+<- value;

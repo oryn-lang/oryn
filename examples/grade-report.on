@@ -1,0 +1,25 @@
+Student :: {
+    name: Str,
+    first: Int,
+    second: Int,
+    final: Int,
+}
+
+average(student: Student) -> Int {
+    <- (student.first + student.second + student.final) / 3;
+}
+
+passed(student: Student) -> Bool {
+    <- average(student) >= 60;
+}
+
+student := Student {
+    name: "Mina",
+    first: 72,
+    second: 81,
+    final: 77,
+};
+
+print(student.name);
+print(average(student));
+print(passed(student));

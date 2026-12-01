@@ -2,11 +2,12 @@
 
 Use `name := expression;` to declare an immutable binding.
 
-```text
-{{#include ../../examples/locals.on}}
+```oryn
+count := 41;
+print(count + 1);
 ```
 
-This file prints `46`.
+This file prints `42`.
 
 A binding is available after its initializer, so an initializer can refer to
 earlier bindings. Referencing an undefined name or declaring the same name
@@ -33,5 +34,5 @@ print(score);
 
 This file prints `40`. A block can assign to a mutable binding in an
 enclosing scope. Function parameters are immutable bindings. A parameter
-holding a [managed handle](managed-identity.md) can still update the object it
+holding a [managed handle](identity.md) can still update the object it
 refers to.

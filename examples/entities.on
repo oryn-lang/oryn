@@ -1,0 +1,33 @@
+Living :: [
+    health(.) -> Int;
+
+    alive(.) -> Bool {
+        <- .health() > 0;
+    }
+]
+
+Player :: {
+    name: Str,
+    health_points: Int,
+}
+
+Player + Living [
+    health(.) -> Int {
+        <- .health_points;
+    }
+]
+
+damage(player: Player, amount: Int) -> Player {
+    injured :~ player;
+    injured.health_points = injured.health_points - amount;
+    <- injured;
+}
+
+player :~ Player { name: "Alice", health_points: 100 };
+player = damage(player, 30);
+
+print(player.name);
+print(player.health_points);
+print(player.alive());
+player.health_points = player.health_points - 80;
+print(player.alive());

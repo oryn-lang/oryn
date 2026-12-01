@@ -22,8 +22,10 @@ Use double quotes for a string literal. A string can contain Unicode text,
 and `//` inside a string is literal text. String literals cannot contain
 line breaks, and escape sequences are unsupported.
 
-```text
-{{#include ../../examples/strings.on}}
+```oryn
+message := "hello, 世界";
+print(message);
+<- message;
 ```
 
 This file prints `hello, 世界` and returns the string to the host.

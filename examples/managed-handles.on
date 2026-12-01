@@ -12,5 +12,5 @@ player := $Player { name: "Alice", health: 100 };
 alias := player;
 injured := damage(alias, 20);
 
-print(player.health);  // 80
-print(injured.health); // 80
+print(player.health);
+print(injured.health);

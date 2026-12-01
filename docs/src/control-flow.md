@@ -6,8 +6,13 @@
 `true`. If the condition is `false`, Oryn runs the optional `else` block
 or continues after the statement. The condition must be a boolean.
 
-```text
-{{#include ../../examples/conditional.on}}
+```oryn
+score := 42;
+if score >= 40 {
+    print("Passed");
+} else {
+    print("Try again");
+}
 ```
 
 This file prints `Passed`. At file scope, a return inside a block exits the
@@ -21,8 +26,16 @@ in scope.
 It runs the body while the condition is `true` and continues after the loop
 as soon as it is `false`. If it starts out false, the body never runs.
 
-```text
-{{#include ../../examples/while.on}}
+```oryn
+n :~ 1;
+sum :~ 0;
+
+while n <= 100 {
+    sum = sum + n;
+    n = n + 1;
+}
+
+print(sum);
 ```
 
 This file prints `5050`. Bindings declared in the body are local to that

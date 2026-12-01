@@ -1,4 +1,0 @@
-base := 40;
-factor := 3;
-
-print(base + 2 * factor);

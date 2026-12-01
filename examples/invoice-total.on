@@ -1,0 +1,24 @@
+LineItem :: {
+    quantity: Int,
+    unit_price: Int,
+}
+
+line_total(item: LineItem) -> Int {
+    <- item.quantity * item.unit_price;
+}
+
+subtotal(first: LineItem, second: LineItem) -> Int {
+    <- line_total(first) + line_total(second);
+}
+
+apply_discount(amount: Int, percent: Int) -> Int {
+    <- amount - amount * percent / 100;
+}
+
+coffee := LineItem { quantity: 2, unit_price: 450 };
+sandwich := LineItem { quantity: 1, unit_price: 800 };
+before_discount := subtotal(coffee, sandwich);
+total := apply_discount(before_discount, 10);
+
+print(before_discount);
+print(total);

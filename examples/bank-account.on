@@ -1,0 +1,29 @@
+Account :: {
+    owner: Str,
+    cents: Int,
+}
+
+open(owner: Str, cents: Int) -> Account {
+    <- Account { owner: owner, cents: cents };
+}
+
+deposit(account: Account, cents: Int) -> Account {
+    updated :~ account;
+    updated.cents = updated.cents + cents;
+    <- updated;
+}
+
+withdraw(account: Account, cents: Int) -> Account {
+    updated :~ account;
+    if cents <= updated.cents {
+        updated.cents = updated.cents - cents;
+    }
+    <- updated;
+}
+
+account :~ open("Ada", 12500);
+account = deposit(account, 2750);
+account = withdraw(account, 3000);
+
+print(account.owner);
+print(account.cents);

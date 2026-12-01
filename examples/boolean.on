@@ -1,5 +1,0 @@
-score := 72;
-in_range := score >= 40 && score <= 100;
-override := false;
-
-print(in_range || override);

@@ -1,0 +1,27 @@
+Item :: {
+    stock: Int,
+    reorder_level: Int,
+    reorder_amount: Int,
+}
+
+needs_reorder(item: Item) -> Bool {
+    <- item.stock <= item.reorder_level;
+}
+
+restock(item: Item) -> Item {
+    updated :~ item;
+    updated.stock = updated.stock + updated.reorder_amount;
+    <- updated;
+}
+
+item :~ Item {
+    stock: 3,
+    reorder_level: 5,
+    reorder_amount: 10,
+};
+
+if needs_reorder(item) {
+    item = restock(item);
+}
+
+print(item.stock);

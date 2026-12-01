@@ -28,12 +28,14 @@ Multiplication and division share a precedence level above addition and
 subtraction. Operators at the same precedence group from left to right,
 so `12 / 3 * 2` groups as `(12 / 3) * 2`. Parentheses can change the grouping.
 
-```text
-{{#include ../../examples/arithmetic.on}}
+```oryn
+print(1 - (2 + 3) + 7 / 2 * 4);
+print((0 - 7) / 2);
+print(12 / 3 * 2);
 ```
 
-This file prints `8`. The term `7 / 2 * 4` groups as
-`(7 / 2) * 4`, so the quotient is truncated to `3` before multiplication.
+This file prints `8`, `-3`, and `8`, demonstrating grouping,
+left-to-right multiplication and division, and truncation.
 
 ### Overflow
 

@@ -1,5 +1,4 @@
 score := 42;
-
 if score >= 40 {
     print("Passed");
 } else {

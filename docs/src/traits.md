@@ -7,8 +7,28 @@ Use `Struct + Trait [ ... ]` to implement a trait for a struct. Each pair can ha
 one implementation. It must define every required method and can override any
 default. The receiver marker, parameter types, and return type must match the trait.
 
-```text
-{{#include ../../examples/traits.on}}
+```oryn
+Drawable :: [
+    label(.) -> Str;
+
+    visible(.) -> Bool {
+        <- true;
+    }
+]
+
+Button :: {
+    text: Str,
+}
+
+Button + Drawable [
+    label(.) -> Str {
+        <- .text;
+    }
+]
+
+button := Button { text: "Save" };
+print(button.label());
+print(button.visible());
 ```
 
 An instance method starts its parameter list with `.`, the read-only receiver.
@@ -28,6 +48,25 @@ A trait can declare stored fields, such as `armor: Int;`. Each composition
 contributes its own fields to the struct. Initialize those fields in the struct
 literal and use a mutable binding to update them.
 
+```oryn
+Armored :: [
+    armor: Int;
+
+    protection(.) -> Int {
+        <- .armor;
+    }
+]
+
+Robot :: {
+    name: Str,
+}
+
+Robot + Armored []
+robot :~ Robot { name: "R-1", armor: 5 };
+robot.armor = 10;
+print(robot.protection());
+```
+
 An unnamed composition exposes its members directly, as in `player.armor`.
 Use `Monster + machine: Machine [ ... ]` to give a composition a name. Initialize
 its fields with `machine.armor: 10` and access them with `monster.machine.armor`
@@ -35,5 +74,5 @@ or `.machine.armor` inside an instance method. The same qualifier works for
 method calls. A trait default can use `.armor` with either form because it
 refers to that trait's own storage.
 
-The example's `machine.armor` and `shell.armor` occupy independent fields.
-Copying the monster copies both as values.
+Named compositions keep their fields independent when a struct combines
+multiple traits.

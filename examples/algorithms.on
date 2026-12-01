@@ -1,0 +1,23 @@
+factorial(n: Int) -> Int {
+    if n <= 1 {
+        <- 1;
+    }
+
+    <- n * factorial(n - 1);
+}
+
+sum_to(limit: Int) -> Int {
+    total :~ 0;
+    current :~ 1;
+
+    while current <= limit {
+        total = total + current;
+        current = current + 1;
+    }
+
+    <- total;
+}
+
+print(factorial(6));
+print(sum_to(10));
+<- factorial(5) + sum_to(5);

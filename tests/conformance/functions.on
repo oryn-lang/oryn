@@ -1,0 +1,7 @@
+double(value: Int) -> Int {
+    <- value * 2;
+}
+
+print(double(21));
+double(0);
+<- double(1);

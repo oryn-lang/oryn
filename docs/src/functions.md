@@ -3,11 +3,15 @@
 Declare a function at file scope with a name, typed parameters, and a
 return type. Use `Int`, `Bool`, `Str`, or the name of a [struct](structs.md).
 
-```text
-{{#include ../../examples/fibonacci.on}}
+```oryn
+add(left: Int, right: Int) -> Int {
+    <- left + right;
+}
+
+print(add(20, 22));
 ```
 
-This file prints `832040`. Top-level statements run in source order, and
+This file prints `42`. Top-level statements run in source order, and
 a function body runs when called. A call can refer to a function declared
 later in the file, or to the function currently running.
 
