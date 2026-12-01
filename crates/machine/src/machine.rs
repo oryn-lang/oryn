@@ -1,4 +1,4 @@
-use crate::{Instruction, MachineError, Value};
+use crate::{Instruction, MachineError, Value, ValueKind};
 
 /// Holds a sequence of instructions for execution.
 pub struct Machine {
@@ -84,6 +84,11 @@ impl Machine {
 
                     stack.push(Value::Bool(left == right));
                 }
+                Instruction::NotBool => {
+                    let value = pop_bool(&mut stack)?;
+
+                    stack.push(Value::Bool(!value));
+                }
                 Instruction::Jump(target) => {
                     if *target >= self.instructions.len() {
                         return Err(MachineError::InvalidJumpTarget(*target));
@@ -92,10 +97,7 @@ impl Machine {
                     next_instruction = *target;
                 }
                 Instruction::JumpIfFalse(target) => {
-                    let condition = stack.pop().ok_or(MachineError::StackUnderflow)?;
-                    let Value::Bool(condition) = condition else {
-                        return Err(MachineError::InvalidConditionType);
-                    };
+                    let condition = pop_bool(&mut stack)?;
 
                     if !condition {
                         if *target >= self.instructions.len() {
@@ -130,8 +132,25 @@ fn pop_int_operands(stack: &mut Vec<Value>) -> Result<(i64, i64), MachineError> 
     let right = stack.pop().ok_or(MachineError::StackUnderflow)?;
     let left = stack.pop().ok_or(MachineError::StackUnderflow)?;
 
-    match (left, right) {
-        (Value::Int(left), Value::Int(right)) => Ok((left, right)),
-        _ => Err(MachineError::InvalidArithmeticType),
+    let actual = match (left, right) {
+        (Value::Int(left), Value::Int(right)) => return Ok((left, right)),
+        (Value::Int(_), actual) => actual,
+        (actual, _) => actual,
+    };
+
+    Err(MachineError::TypeMismatch {
+        expected: ValueKind::Int,
+        actual: actual.kind(),
+    })
+}
+
+fn pop_bool(stack: &mut Vec<Value>) -> Result<bool, MachineError> {
+    let value = stack.pop().ok_or(MachineError::StackUnderflow)?;
+    match value {
+        Value::Bool(value) => Ok(value),
+        actual => Err(MachineError::TypeMismatch {
+            expected: ValueKind::Bool,
+            actual: actual.kind(),
+        }),
     }
 }

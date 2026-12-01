@@ -12,6 +12,8 @@ pub(crate) enum Token<'src> {
     True,
     #[token("false")]
     False,
+    #[token("!")]
+    Bang,
     #[regex("[a-zA-Z_][a-zA-Z_0-9]*")]
     Identifier(&'src str),
     #[token("if")]
@@ -55,6 +57,7 @@ impl Display for Token<'_> {
             Self::Int(digits) => f.write_str(digits),
             Self::True => f.write_str("true"),
             Self::False => f.write_str("false"),
+            Self::Bang => f.write_str("!"),
             Self::Identifier(name) => f.write_str(name),
             Self::If => f.write_str("if"),
             Self::Else => f.write_str("else"),

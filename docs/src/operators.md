@@ -49,3 +49,11 @@ two integers are equal. Each comparison returns `true` or `false`.
 Comparisons bind less tightly than arithmetic, so `2 + 3 == 5` compares
 `(2 + 3)` with `5`. Write one comparison at a time. A chain such as
 `1 < 2 < 3` is a syntax error.
+
+## Boolean negation (`!`)
+
+`!value` flips a boolean. For example, `!false` evaluates to `true`.
+Applying `!` to an integer causes a type error.
+
+`!` binds more tightly than arithmetic and comparisons. To negate a
+comparison, wrap it in parentheses, as in `!(score > 40)`.

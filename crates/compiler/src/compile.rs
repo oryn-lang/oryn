@@ -14,6 +14,10 @@ use crate::{error::SyntaxError, lexer::Token};
 pub enum Expr {
     Int(i64),
     Bool(bool),
+    Not {
+        count: usize,
+        operand: Box<Expr>,
+    },
     Name {
         name: String,
         span: Range<usize>,
@@ -148,6 +152,12 @@ fn emit(
     match expr {
         Expr::Int(value) => instructions.push(Instruction::PushInt(value)),
         Expr::Bool(value) => instructions.push(Instruction::PushBool(value)),
+        Expr::Not { count, operand } => {
+            emit(*operand, locals, instructions)?;
+            for _ in 0..count {
+                instructions.push(Instruction::NotBool);
+            }
+        }
         Expr::Name { name, span } => {
             let slot = locals.get(&name).ok_or_else(|| SyntaxError {
                 span,
@@ -292,13 +302,33 @@ where
             .or(name().map(|(name, span)| Expr::Name { name, span }))
             .or(expr.delimited_by(just(Token::LeftParen), just(Token::RightParen)));
 
+        let unary = just(Token::Bang)
+            .repeated()
+            .count()
+            .then(atom)
+            .map(|(count, operand)| {
+                if count == 0 {
+                    operand
+                } else {
+                    Expr::Not {
+                        count,
+                        operand: Box::new(operand),
+                    }
+                }
+            });
+
         let multiply_or_divide = choice((
             just(Token::Star).to(Operator::Mul),
             just(Token::Slash).to(Operator::Div),
         ));
-        let product = atom
+        let product = unary
             .clone()
-            .then(multiply_or_divide.then(atom).repeated().collect::<Vec<_>>())
+            .then(
+                multiply_or_divide
+                    .then(unary)
+                    .repeated()
+                    .collect::<Vec<_>>(),
+            )
             .map(Expr::chain);
 
         let add_or_subtract = choice((

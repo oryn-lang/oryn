@@ -12,6 +12,7 @@ pub enum Instruction {
     IntGt,
     IntLt,
     IntEq,
+    NotBool,
     Jump(usize),
     JumpIfFalse(usize),
     DropLocals(usize),

@@ -1,5 +1,7 @@
 use thiserror::Error;
 
+use crate::ValueKind;
+
 #[derive(Debug, Error)]
 pub enum MachineError {
     #[error("operand stack underflow")]
@@ -10,12 +12,13 @@ pub enum MachineError {
     InvalidLocalDrop(usize),
     #[error("invalid jump target {0}")]
     InvalidJumpTarget(usize),
-    #[error("expected a boolean condition")]
-    InvalidConditionType,
     #[error("integer overflow")]
     IntegerOverflow,
-    #[error("invalid arithmetic type")]
-    InvalidArithmeticType,
+    #[error("expected {expected}, found {actual}")]
+    TypeMismatch {
+        expected: ValueKind,
+        actual: ValueKind,
+    },
     #[error("division by zero")]
     DivisionByZero,
     #[error("execution reached the end of the bytecode without a return or halt instruction")]
