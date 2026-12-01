@@ -33,19 +33,17 @@ struct Player: Living {
     title: Str?,
 }
 
-main() {
-    player :~ Player {
-        name: "Alice",
-        health: 100,
-        title: Option.None,
-    };
+player :~ Player {
+    name: "Alice",
+    health: 100,
+    title: Option.None,
+};
 
-    player.damage(20);
+player.damage(20);
 
-    match player.title {
-        Option.Some(title) -> print(title),
-        Option.None -> print(player.name),
-    }
+match player.title {
+    Option.Some(title) -> print(title),
+    Option.None -> print(player.name),
 }
 ```
 
