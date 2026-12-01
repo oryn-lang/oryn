@@ -23,6 +23,8 @@ pub enum Instruction {
     JumpIfFalse(usize),
     DropLocals(usize),
     CallNative { name: String, argc: usize },
+    Call { function: usize, argc: usize },
+    Pop,
     Return,
     Halt,
 }

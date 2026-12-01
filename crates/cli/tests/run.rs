@@ -3,6 +3,18 @@ use std::path::Path;
 use assert_cmd::cargo::cargo_bin_cmd;
 
 #[test]
+fn run_executes_recursive_typed_functions() {
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fibonacci.on");
+
+    cargo_bin_cmd!("oryn")
+        .arg("run")
+        .arg(source)
+        .assert()
+        .success()
+        .stdout("832040\n");
+}
+
+#[test]
 fn run_prints_a_string_binding() {
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/strings.on");
 

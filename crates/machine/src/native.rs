@@ -4,17 +4,24 @@ use std::{
     io::Write,
 };
 
-use crate::{MachineError, NativeSetupError, Value};
+use crate::{MachineError, NativeSetupError, Value, ValueKind};
 
 type Callback<'host> =
     dyn FnMut(&[Value], &mut dyn Write) -> Result<(), Box<dyn Error + Send + Sync>> + 'host;
 
 struct NativeFunction<'host> {
-    arity: usize,
+    parameters: Vec<NativeParameter>,
     callback: Box<Callback<'host>>,
 }
 
-/// Host callbacks and their argument counts, shared by compilation and execution.
+/// The values a native parameter accepts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NativeParameter {
+    Exact(ValueKind),
+    Any,
+}
+
+/// Host callbacks and their signatures, shared by compilation and execution.
 #[derive(Default)]
 pub struct NativeFunctions<'host> {
     functions: HashMap<String, NativeFunction<'host>>,
@@ -31,7 +38,7 @@ impl<'host> NativeFunctions<'host> {
         let mut functions = Self::new();
 
         functions
-            .register("print", 1, |args, output| {
+            .register("print", [NativeParameter::Any], |args, output| {
                 writeln!(output, "{}", args[0])?;
 
                 Ok(())
@@ -41,11 +48,11 @@ impl<'host> NativeFunctions<'host> {
         functions
     }
 
-    /// Registers a callback with a fixed number of arguments.
+    /// Registers a callback with a fixed parameter signature.
     pub fn register(
         &mut self,
         name: impl Into<String>,
-        arity: usize,
+        parameters: impl Into<Vec<NativeParameter>>,
         callback: impl FnMut(&[Value], &mut dyn Write) -> Result<(), Box<dyn Error + Send + Sync>>
         + 'host,
     ) -> Result<(), NativeSetupError> {
@@ -55,7 +62,7 @@ impl<'host> NativeFunctions<'host> {
             )),
             Entry::Vacant(entry) => {
                 entry.insert(NativeFunction {
-                    arity,
+                    parameters: parameters.into(),
                     callback: Box::new(callback),
                 });
 
@@ -64,8 +71,10 @@ impl<'host> NativeFunctions<'host> {
         }
     }
 
-    pub fn arity(&self, name: &str) -> Option<usize> {
-        self.functions.get(name).map(|function| function.arity)
+    pub fn parameters(&self, name: &str) -> Option<&[NativeParameter]> {
+        self.functions
+            .get(name)
+            .map(|function| function.parameters.as_slice())
     }
 
     pub(crate) fn call(
@@ -79,12 +88,21 @@ impl<'host> NativeFunctions<'host> {
             .get_mut(name)
             .ok_or_else(|| MachineError::UnknownNativeFunction(name.to_owned()))?;
 
-        if args.len() != function.arity {
+        if args.len() != function.parameters.len() {
             return Err(MachineError::NativeArity {
                 name: name.to_owned(),
-                expected: function.arity,
+                expected: function.parameters.len(),
                 actual: args.len(),
             });
+        }
+
+        for (parameter, argument) in function.parameters.iter().zip(args) {
+            if let NativeParameter::Exact(expected) = *parameter {
+                let actual = argument.kind();
+                if actual != expected {
+                    return Err(MachineError::TypeMismatch { expected, actual });
+                }
+            }
         }
 
         (function.callback)(args, output).map_err(|source| MachineError::NativeCallFailed {

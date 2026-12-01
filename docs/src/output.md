@@ -10,4 +10,7 @@ print(42);
 
 `oryn run` prints `42`. The value `99` is the file's return value.
 Applications that embed Oryn choose which native functions to make available
-and where their output goes.
+and where their output goes. Native function signatures specify how many
+arguments the function takes and which types it accepts. The compiler
+checks calls against those signatures. `print` accepts one value of any
+supported type.

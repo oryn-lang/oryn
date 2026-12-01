@@ -44,17 +44,25 @@ fn execute(command: &Command) -> Result<ExitCode> {
 
     let mut natives = NativeFunctions::with_defaults();
     match compile(&source, Some(&natives)) {
-        Ok(instructions) => {
+        Ok(program) => {
             let mut stdout = io::stdout().lock();
 
             match command {
                 Command::Compile { .. } => {
-                    for instruction in instructions {
+                    for instruction in program.entry {
                         writeln!(stdout, "{instruction:?}")?;
+                    }
+
+                    for (index, function) in program.functions.into_iter().enumerate() {
+                        writeln!(stdout, "\nfunction {index} ({}):", function.name)?;
+
+                        for instruction in function.instructions {
+                            writeln!(stdout, "  {instruction:?}")?;
+                        }
                     }
                 }
                 Command::Run { .. } => {
-                    Machine::new(instructions).execute_with(&mut natives, &mut stdout)?;
+                    Machine::new(program).execute_with(&mut natives, &mut stdout)?;
                     stdout.flush()?;
                 }
             }

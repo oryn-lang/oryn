@@ -1,5 +1,11 @@
 # Values
 
+Oryn checks types before execution. A binding gets its type from its
+initializer, so `count := 42;` binds an integer and `ready := count > 0;`
+binds a boolean. An operation fails to compile if an operand has the wrong
+type. Both operands of `&&` and `||` are checked, even when one would be
+skipped at runtime.
+
 ## Integers
 
 Oryn stores integers as signed 64-bit values. Integer literals are written

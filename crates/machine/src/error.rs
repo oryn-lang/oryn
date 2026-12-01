@@ -29,6 +29,16 @@ pub enum MachineError {
     DivisionByZero,
     #[error("unknown native function `{0}`")]
     UnknownNativeFunction(String),
+    #[error("invalid function index {0}")]
+    InvalidFunction(usize),
+    #[error("function `{name}` expects {expected} arguments, found {actual}")]
+    FunctionArity {
+        name: String,
+        expected: usize,
+        actual: usize,
+    },
+    #[error("halt instruction inside a function")]
+    HaltInFunction,
     #[error("native function `{name}` expects {expected} arguments, found {actual}")]
     NativeArity {
         name: String,
