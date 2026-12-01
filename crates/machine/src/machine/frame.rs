@@ -6,15 +6,16 @@ use crate::{Function, MachineError, Program, Value, ValueKind, value::RuntimeVal
 #[collect(no_drop)]
 pub(super) struct ExecutionState<'gc> {
     pub(super) stack: Vec<RuntimeValue<'gc>>,
-    pub(super) frames: Vec<Frame<'gc>>,
+    pub(super) locals: Vec<RuntimeValue<'gc>>,
+    pub(super) frames: Vec<Frame>,
 }
 
 #[derive(Default, Collect)]
 #[collect(no_drop)]
-pub(super) struct Frame<'gc> {
+pub(super) struct Frame {
     pub(super) function: Option<usize>,
     pub(super) stack_base: usize,
-    pub(super) locals: Vec<RuntimeValue<'gc>>,
+    pub(super) locals_base: usize,
     pub(super) next_instruction: usize,
 }
 
@@ -22,6 +23,7 @@ impl ExecutionState<'_> {
     pub(super) fn new() -> Self {
         Self {
             stack: Vec::new(),
+            locals: Vec::new(),
             frames: vec![Frame::default()],
         }
     }
@@ -52,10 +54,14 @@ impl ExecutionState<'_> {
             check_type(*expected, argument.kind())?;
         }
 
+        let locals_base = self.locals.len();
+        self.locals.extend_from_slice(&self.stack[start..]);
+        self.stack.truncate(start);
+
         self.frames.push(Frame {
             function: Some(function),
             stack_base: start,
-            locals: self.stack.split_off(start),
+            locals_base,
             next_instruction: 0,
         });
 
@@ -71,7 +77,8 @@ impl ExecutionState<'_> {
 
         if let Some(function) = function {
             check_type(function.result, value.kind())?;
-            self.frames.pop();
+            let frame = self.frames.pop().expect("execution has an active frame");
+            self.locals.truncate(frame.locals_base);
             self.stack.truncate(stack_base);
             self.stack.push(value);
             Ok(None)

@@ -62,14 +62,18 @@ impl Machine {
         output: &mut dyn Write,
     ) -> Result<ControlFlow<Option<Value>>, MachineError> {
         for _ in 0..INSTRUCTIONS_PER_BATCH {
-            let ExecutionState { stack, frames } = &mut *state;
+            let ExecutionState {
+                stack,
+                locals,
+                frames,
+            } = &mut *state;
             let frame = frames.last_mut().expect("execution has an active frame");
             let function = frame.function.map(|index| &self.program.functions[index]);
             let instructions = function.map_or(self.program.entry.as_slice(), |function| {
                 function.instructions.as_slice()
             });
             let stack_base = frame.stack_base;
-            let locals = &mut frame.locals;
+            let locals_base = frame.locals_base;
             let next_instruction = &mut frame.next_instruction;
             let instruction = instructions
                 .get(*next_instruction)
@@ -87,8 +91,9 @@ impl Machine {
                     locals.push(pop_value(stack, stack_base)?);
                 }
                 Instruction::LoadLocal(slot) => {
-                    let value = locals
-                        .get(*slot)
+                    let value = locals_base
+                        .checked_add(*slot)
+                        .and_then(|index| locals.get(index))
                         .ok_or(MachineError::InvalidLocalSlot(*slot))?;
 
                     stack.push(*value);
@@ -204,6 +209,7 @@ impl Machine {
                     let remaining = locals
                         .len()
                         .checked_sub(*count)
+                        .filter(|remaining| *remaining >= locals_base)
                         .ok_or(MachineError::InvalidLocalDrop(*count))?;
 
                     locals.truncate(remaining);
@@ -307,6 +313,32 @@ mod tests {
     }
 
     #[test]
+    fn callee_cannot_drop_the_callers_locals() {
+        let machine = Machine::new(Program {
+            entry: vec![
+                Instruction::PushInt(42),
+                Instruction::BindLocal,
+                Instruction::Call {
+                    function: 0,
+                    argc: 0,
+                },
+                Instruction::Return,
+            ],
+            functions: vec![Function {
+                name: "invalid".into(),
+                parameters: vec![],
+                result: ValueKind::Int,
+                instructions: vec![Instruction::DropLocals(1)],
+            }],
+        });
+
+        assert!(matches!(
+            machine.execute(),
+            Err(MachineError::InvalidLocalDrop(1))
+        ));
+    }
+
+    #[test]
     fn collection_keeps_strings_in_suspended_frames_alive() {
         let message = "still live";
         let mut callee = Vec::new();
@@ -346,7 +378,8 @@ mod tests {
             assert!(matches!(batch, ControlFlow::Continue(())));
             assert_eq!(state.frames.len(), 2);
             assert!(state.stack.is_empty());
-            assert!(state.frames[1].locals.is_empty());
+            assert_eq!(state.frames[1].locals_base, state.locals.len());
+            assert_eq!(state.locals.len(), 1);
         });
         arena.finish_cycle();
         let result = arena
