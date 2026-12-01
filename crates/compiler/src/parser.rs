@@ -1,27 +1,22 @@
 use std::ops::Range;
 
-use chumsky::{
-    input::{Stream, ValueInput},
-    prelude::*,
-};
-use logos::Logos;
-
 use crate::{
     SyntaxError,
     ast::{
         Binding, Block, Expr, FunctionDecl, MethodDecl, Operator, Parameter, SpannedExpr,
         Statement, StructDecl, TraitDecl, TraitImpl, TypeName,
     },
-    lexer::Token,
+    lexer::{Token, lex},
+};
+use chumsky::{
+    input::{Stream, ValueInput},
+    prelude::*,
 };
 
 type ParseError<'src> = extra::Err<Rich<'src, Token<'src>>>;
 
 pub(super) fn parse_program(source: &str) -> Result<Block, Vec<SyntaxError>> {
-    let tokens = Token::lexer(source).spanned().map(|(token, span)| {
-        let token = token.unwrap_or_else(|_| Token::Invalid(&source[span.clone()]));
-        (token, SimpleSpan::from(span))
-    });
+    let tokens = lex(source).map(|(token, span)| (token, SimpleSpan::from(span)));
     let end = SimpleSpan::from(source.len()..source.len());
     let input = Stream::from_iter(tokens).map(end, |(token, span)| (token, span));
 

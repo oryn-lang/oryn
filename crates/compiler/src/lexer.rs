@@ -7,8 +7,9 @@ use logos::Logos;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Logos)]
 #[logos(skip r"\p{White_Space}+")]
-#[logos(skip(r"//[^\r\n]*", allow_greedy = true))]
 pub enum Token<'src> {
+    #[regex(r"//[^\r\n]*", allow_greedy = true)]
+    Comment(&'src str),
     #[regex("0|[1-9][0-9]*")]
     Int(&'src str),
     #[regex(r#""[^"\\\r\n\x0B\x0C\u{0085}\u{2028}\u{2029}]*""#)]
@@ -87,6 +88,11 @@ pub enum Token<'src> {
 }
 
 pub fn lex(source: &str) -> impl Iterator<Item = (Token<'_>, Range<usize>)> {
+    lex_with_comments(source).filter(|(token, _)| !matches!(token, Token::Comment(_)))
+}
+
+/// Returns all non-whitespace tokens, including line comments.
+pub fn lex_with_comments(source: &str) -> impl Iterator<Item = (Token<'_>, Range<usize>)> {
     Token::lexer(source).spanned().map(|(token, span)| {
         let token = token.unwrap_or_else(|_| Token::Invalid(&source[span.clone()]));
         (token, span)
@@ -111,6 +117,7 @@ impl Token<'static> {
 impl Display for Token<'_> {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Comment(text) => f.write_str(text),
             Self::Int(digits) => f.write_str(digits),
             Self::String(text) => write!(f, "{}", text.escape_debug()),
             Self::True => f.write_str("true"),

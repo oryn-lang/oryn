@@ -11,6 +11,6 @@ mod types;
 pub use ast::{Expr, Operator};
 pub use compile::{compile, struct_symbols};
 pub use error::SyntaxError;
-pub use lexer::{Token, lex};
+pub use lexer::{Token, lex, lex_with_comments};
 pub use symbols::StructSymbols;
 pub use types::BUILTIN_TYPES;

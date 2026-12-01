@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use oryn_compiler::{Token, lex};
+use oryn_compiler::{Token, lex_with_comments};
 use tower_lsp::lsp_types::{SemanticToken, SemanticTokenType};
 
 use super::source::{Document, function_bounds};
@@ -18,6 +18,7 @@ pub(super) const TOKEN_TYPES: &[SemanticTokenType] = &[
     SemanticTokenType::new("punctuation"),
     SemanticTokenType::TYPE,
     SemanticTokenType::PROPERTY,
+    SemanticTokenType::COMMENT,
 ];
 
 #[repr(u32)]
@@ -33,30 +34,46 @@ enum Kind {
     Punctuation,
     Type,
     Property,
+    Comment,
 }
 
 pub(super) fn highlight(document: &Document) -> Vec<SemanticToken> {
-    let lexed: Vec<_> = lex(&document.text).collect();
+    let lexed: Vec<_> = lex_with_comments(&document.text).collect();
+    // Lookahead for signatures and type declarations only considers code tokens.
+    let code: Vec<_> = lexed
+        .iter()
+        .filter(|(token, _)| !matches!(token, Token::Comment(_)))
+        .cloned()
+        .collect();
+    let mut code_index = 0;
     let mut tokens = Vec::new();
     let mut previous_line = 0;
     let mut previous_start = 0;
     let mut parameter_end = 0;
     let mut declaration_bodies = Vec::new();
 
-    for (index, (token, span)) in lexed.iter().enumerate() {
-        match token {
-            Token::LeftBrace | Token::LeftBracket => {
-                let declaration = index > 0 && lexed[index - 1].0 == Token::DeclareType;
-                declaration_bodies.push(declaration);
-            }
-            Token::RightBrace | Token::RightBracket => {
-                declaration_bodies.pop();
-            }
-            _ => {}
-        }
+    for (token, span) in lexed {
+        let kind = if matches!(token, Token::Comment(_)) {
+            Some(Kind::Comment)
+        } else {
+            let index = code_index;
+            code_index += 1;
 
-        let in_type_declaration = declaration_bodies.last().copied().unwrap_or_default();
-        let Some(kind) = classify(&lexed, index, &mut parameter_end, in_type_declaration) else {
+            match token {
+                Token::LeftBrace | Token::LeftBracket => {
+                    let declaration = index > 0 && code[index - 1].0 == Token::DeclareType;
+                    declaration_bodies.push(declaration);
+                }
+                Token::RightBrace | Token::RightBracket => {
+                    declaration_bodies.pop();
+                }
+                _ => {}
+            }
+
+            let in_type_declaration = declaration_bodies.last().copied().unwrap_or_default();
+            classify(&code, index, &mut parameter_end, in_type_declaration)
+        };
+        let Some(kind) = kind else {
             continue;
         };
 
@@ -193,7 +210,7 @@ fn classify(
         | Token::Comma
         | Token::LeftParen
         | Token::RightParen => Kind::Punctuation,
-        Token::Invalid(_) => return None,
+        Token::Comment(_) | Token::Invalid(_) => return None,
     };
 
     Some(kind)
