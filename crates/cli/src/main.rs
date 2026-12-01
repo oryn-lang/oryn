@@ -18,15 +18,15 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    #[command(about = "Compile an Oryn source file and print its bytecode")]
-    Compile { file: PathBuf },
+    #[command(about = "Print the bytecode for an Oryn source file")]
+    Bytecode { file: PathBuf },
     #[command(about = "Run an Oryn source file")]
     Run { file: PathBuf },
 }
 
 fn main() -> ExitCode {
     let command = Cli::parse().command;
-    let (Command::Compile { file } | Command::Run { file }) = &command;
+    let (Command::Bytecode { file } | Command::Run { file }) = &command;
 
     match execute(&command) {
         Ok(status) => status,
@@ -39,7 +39,7 @@ fn main() -> ExitCode {
 }
 
 fn execute(command: &Command) -> Result<ExitCode> {
-    let (Command::Compile { file } | Command::Run { file }) = command;
+    let (Command::Bytecode { file } | Command::Run { file }) = command;
     let source = fs::read_to_string(file)?;
 
     let mut natives = NativeFunctions::with_defaults();
@@ -48,7 +48,7 @@ fn execute(command: &Command) -> Result<ExitCode> {
             let mut stdout = io::stdout().lock();
 
             match command {
-                Command::Compile { .. } => {
+                Command::Bytecode { .. } => {
                     for instruction in program.entry {
                         writeln!(stdout, "{instruction:?}")?;
                     }
