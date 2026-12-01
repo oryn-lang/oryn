@@ -3,29 +3,17 @@ use std::{
     ops::ControlFlow,
 };
 
-use gc_arena::{Arena, Collect, Gc, Mutation, Rootable};
+use gc_arena::{Arena, Gc, Mutation, Rootable};
 
 use crate::{
     Instruction, MachineError, NativeFunctions, Program, Value, ValueKind, value::RuntimeValue,
 };
 
+mod frame;
+
+use frame::{ExecutionState, argument_start, pop_value};
+
 const INSTRUCTIONS_PER_BATCH: usize = 64;
-
-#[derive(Collect)]
-#[collect(no_drop)]
-struct ExecutionState<'gc> {
-    stack: Vec<RuntimeValue<'gc>>,
-    frames: Vec<Frame<'gc>>,
-}
-
-#[derive(Default, Collect)]
-#[collect(no_drop)]
-struct Frame<'gc> {
-    function: Option<usize>,
-    stack_base: usize,
-    locals: Vec<RuntimeValue<'gc>>,
-    next_instruction: usize,
-}
 
 type RuntimeArena = Arena<Rootable![ExecutionState<'_>]>;
 
@@ -53,10 +41,7 @@ impl Machine {
         natives: &mut NativeFunctions<'_>,
         output: &mut dyn Write,
     ) -> Result<Option<Value>, MachineError> {
-        let mut arena = RuntimeArena::new(|_| ExecutionState {
-            stack: Vec::new(),
-            frames: vec![Frame::default()],
-        });
+        let mut arena = RuntimeArena::new(|_| ExecutionState::new());
 
         loop {
             let batch =
@@ -76,9 +61,8 @@ impl Machine {
         natives: &mut NativeFunctions<'_>,
         output: &mut dyn Write,
     ) -> Result<ControlFlow<Option<Value>>, MachineError> {
-        let ExecutionState { stack, frames } = state;
-
         for _ in 0..INSTRUCTIONS_PER_BATCH {
+            let ExecutionState { stack, frames } = &mut *state;
             let frame = frames.last_mut().expect("execution has an active frame");
             let function = frame.function.map(|index| &self.program.functions[index]);
             let instructions = function.map_or(self.program.entry.as_slice(), |function| {
@@ -237,44 +221,14 @@ impl Machine {
                     stack.truncate(start);
                 }
                 Instruction::Call { function, argc } => {
-                    let callee = self
-                        .program
-                        .functions
-                        .get(*function)
-                        .ok_or(MachineError::InvalidFunction(*function))?;
-                    let expected = callee.parameters.len();
-                    if expected != *argc {
-                        return Err(MachineError::FunctionArity {
-                            name: callee.name.clone(),
-                            expected,
-                            actual: *argc,
-                        });
-                    }
-                    let start = argument_start(stack.len(), stack_base, *argc)?;
-                    for (argument, expected) in stack[start..].iter().zip(&callee.parameters) {
-                        check_type(*expected, argument.kind())?;
-                    }
-
-                    frames.push(Frame {
-                        function: Some(*function),
-                        stack_base: start,
-                        locals: stack.split_off(start),
-                        next_instruction: 0,
-                    });
+                    state.call(&self.program, stack_base, *function, *argc)?;
                 }
                 Instruction::Pop => {
                     pop_value(stack, stack_base)?;
                 }
                 Instruction::Return => {
-                    let value = pop_value(stack, stack_base)?;
-
-                    if let Some(function) = function {
-                        check_type(function.result, value.kind())?;
-                        frames.pop();
-                        stack.truncate(stack_base);
-                        stack.push(value);
-                    } else {
-                        return Ok(ControlFlow::Break(Some(value.into_owned())));
+                    if let Some(value) = state.return_from(stack_base, function)? {
+                        return Ok(ControlFlow::Break(Some(value)));
                     }
                 }
                 Instruction::Halt => {
@@ -289,29 +243,6 @@ impl Machine {
 
         Ok(ControlFlow::Continue(()))
     }
-}
-
-fn check_type(expected: ValueKind, actual: ValueKind) -> Result<(), MachineError> {
-    if expected != actual {
-        return Err(MachineError::TypeMismatch { expected, actual });
-    }
-    Ok(())
-}
-
-fn argument_start(len: usize, stack_base: usize, argc: usize) -> Result<usize, MachineError> {
-    len.checked_sub(argc)
-        .filter(|start| *start >= stack_base)
-        .ok_or(MachineError::StackUnderflow)
-}
-
-fn pop_value<'gc>(
-    stack: &mut Vec<RuntimeValue<'gc>>,
-    stack_base: usize,
-) -> Result<RuntimeValue<'gc>, MachineError> {
-    if stack.len() <= stack_base {
-        return Err(MachineError::StackUnderflow);
-    }
-    stack.pop().ok_or(MachineError::StackUnderflow)
 }
 
 fn pop_int_operands(
